@@ -1,6 +1,16 @@
 # Nut Cloud
 
-Experimental Android launcher for a persistent Debian 13 coding workspace on a spare phone. The APK contains the dashboard and setup script. Termux runs the terminal sessions and downloads Linux; Tailscale runs as an Android VPN. No root required. Unofficial project, independent of DroidDeck, Termux and the tool vendors.
+Experimental Android app for a persistent Debian 13 coding workspace on a spare phone. The APK includes Debian and PRoot for ARM64 and x86-64. No root or separate terminal app is needed for the default worker. Unofficial project, independent of DroidDeck, Termux and the tool vendors.
+
+## Start a worker
+
+1. Install the APK, connect to Wi-Fi, allow several GB of storage and tap **Set up & start worker**. Keep the phone powered. The first run unpacks Debian in app-private storage, downloads packages, installs T3 Code, OpenCode, Codex and Claude Code, then launches T3 on loopback. **Show setup details** displays progress and errors. Retry after network interruptions. Later starts reuse the workspace.
+2. With Nut Cloud in the foreground, local setup opens the one-time pairing link in the default browser. Use **Open T3 Code** to return. In T3, sign in under **Settings → Providers**. Account authorization is yours to approve. The APK includes no accounts, tokens or inference subscription.
+3. For a remote client, choose **Start with LAN pairing** instead of local setup on a trusted network. Open **Show pairing code** and scan it on the target device before it expires. This is plain HTTP and grants control of the worker. Never publish it. The startup grant can only be used once; restart the server to issue another. Avoid public Wi-Fi and port forwarding.
+
+**Stop worker** stops the foreground service. Android may also terminate it. This version does not auto-start on reboot. Clearing Nut Cloud data or uninstalling it removes its private workspace. Back up work to a trusted remote before removing the app. A GitHub Actions debug APK may be signed with a different key from an earlier build; Android may reject an in-place update.
+
+**Advanced** retains the separate Termux workspace for existing users and OCI containers. It has independent data, accounts and processes. The instructions below apply only to that optional path.
 
 ## Local OCI containers
 
@@ -13,7 +23,7 @@ After connecting Termux (steps 1–3 below), you can run a server without instal
 
 Images are downloaded once; restarting reuses the writable filesystem even if the registry tag changes. Reserve the `nut-web` and `nut-oci-` names. To delete a stopped container and its data, back it up and use `proot-distro remove NAME` in Termux. Registry ports, private credentials, arbitrary launch arguments, Docker Compose, port publishing and automatic startup are outside this version. Use images for the phone's CPU that listen on free unprivileged ports. Services share the phone's network, and PRoot cannot securely sandbox an untrusted image. Only run trusted software. Some images require capabilities, mounts or kernel features Android does not provide.
 
-## First run
+## Optional Termux workspace setup
 
 1. Use 64-bit ARM Android 8+ (x86-64 also supported by the installer). Start with several GB free, power and Wi-Fi. Older kernels, 32-bit Android builds, limited RAM and vendor process limits may prevent individual agents from working. The Android version alone does not guarantee compatibility.
 2. Install Nut Cloud. Tap **Get Termux** and install a current [F-Droid Termux](https://f-droid.org/packages/com.termux/) in the primary Android profile. Start it once to finish bootstrapping. Use a fresh Termux environment if possible.
@@ -30,7 +40,7 @@ Images are downloaded once; restarting reuses the writable filesystem even if th
 
 ## Build and verify
 
-Use a full JDK 17 or 21, Android SDK platform 36 and build tools 35.0.0. Set `ANDROID_HOME` or `sdk.dir` in `local.properties`.
+Use Linux, Python 3.11+, curl, dpkg-deb, a full JDK 17 or 21, Android SDK platform 36 and build tools 35.0.0. Set `ANDROID_HOME` or `sdk.dir` in `local.properties`. Gradle runs `tools/runtime.py` to fetch and verify pinned Debian and Termux inputs before packaging. See [runtime provenance](docs/runtime.md).
 
 ```sh
 ./gradlew assembleDebug lintDebug

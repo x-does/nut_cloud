@@ -1,5 +1,17 @@
 # Runtime research
 
+## Embedded worker (0.3)
+
+The default worker runs directly from the APK. `tools/runtime.py` verifies pinned Debian OCI layers and Android binaries, then prepares per-ABI archives and native libraries. `Linux.java` creates the private filesystem and launches PRoot using the APK's extracted loader. `WorkerService` runs package installation and T3 in a user-started foreground service. Server pairing tokens stay in process memory until used or stopped; do not share the pairing URL. The separate Termux workspace below remains optional for OCI management.
+
+### Runtime sources and notices
+
+- [Debian trixie-slim](https://github.com/debuerreotype/docker-debian-artifacts): per-package license and copyright files are preserved under `/usr/share/doc` in the guest. Source packages are available from [Debian](https://sources.debian.org/) and [Debian Snapshot](https://snapshot.debian.org/). The build tool records both content hashes and Git revisions.
+- [Termux PRoot 5.1.107.106](https://github.com/termux/proot/tree/v5.1.107.106) and loader, GPL-2.0; [Termux build recipe](https://github.com/termux/termux-packages/tree/master/packages/proot). The build changes the ELF dependency name from `libtalloc.so.2` to `libtalloc.so` for Android APK extraction. No Termux APK is installed.
+- [talloc 2.6.0](https://www.samba.org/ftp/talloc/talloc-2.6.0.tar.gz), [Termux package information](https://github.com/termux/termux-packages/tree/master/packages/libtalloc); [libandroid-shmem 0.7](https://github.com/termux/libandroid-shmem), BSD 3-Clause. Both use Termux package builds. The download URLs and SHA-256 values are in the runtime builder. Check corresponding source and redistribution obligations before distributing release builds.
+
+## Original companion architecture (0.1–0.2)
+
 Reviewed DroidDeck at [b34d01d3](https://gitlab.com/droiddeck/DroidDeck/-/tree/b34d01d3c733b56301c5be05ea1115949da28975). Its desktop and gaming stack would add substantial downloads to a headless worker. Nut Cloud uses an independent implementation and includes no DroidDeck source or binaries.
 
 | DroidDeck source | Finding | Nut Cloud decision |

@@ -21,7 +21,32 @@ public class MainActivity extends Activity {
     final Map<String,CheckBox> tools = new LinkedHashMap<>();
     LinearLayout page;
     TextView status;
-    Button setup, vpn;
+    Button setup, vpn, start, stop, openT3, pairing;
+    TextView progress, logs;
+    ProgressBar bar;
+    LinearLayout remote;
+    final Handler handler = new Handler(Looper.getMainLooper());
+    final Runnable refresh = new Runnable() {
+        public void run() {
+            progress.setText(WorkerService.status);
+            bar.setVisibility(WorkerService.running && !WorkerService.ready ? View.VISIBLE : View.GONE);
+            start.setText(new File(getFilesDir(),"debian/.nut-ready-3").exists()?"Start worker":WorkerService.status.startsWith("Setup stopped")?"Retry setup":"Set up & start worker");
+            remote.setVisibility(WorkerService.running && WorkerService.remoteLink.isEmpty()?View.GONE:View.VISIBLE);
+            start.setVisibility(WorkerService.running ? View.GONE : View.VISIBLE);
+            stop.setVisibility(WorkerService.running ? View.VISIBLE : View.GONE);
+            openT3.setVisibility(WorkerService.ready ? View.VISIBLE : View.GONE);
+            pairing.setVisibility(WorkerService.remoteLink.isEmpty() ? View.GONE : View.VISIBLE);
+            if (WorkerService.ready && WorkerService.openWhenReady && hasWindowFocus()) {
+                WorkerService.openWhenReady=false;
+                openT3.performClick();
+            }
+            if (logs.getVisibility()==View.VISIBLE && !logs.getText().toString().equals(WorkerService.output)) {
+                logs.setText(WorkerService.output);
+                logs.post(() -> { if (logs.getLayout()!=null) logs.scrollTo(0,Math.max(0,logs.getLayout().getHeight()-logs.getHeight()+dp(12))); });
+            }
+            handler.postDelayed(this,500);
+        }
+    };
     SharedPreferences prefs;
 
     @Override public void onCreate(Bundle state) {
@@ -39,12 +64,57 @@ public class MainActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
         LinearLayout header = card(INK);
-        label(header,"NUT CLOUD     /     01",13,LIME,true);
+        label(header,"NUT CLOUD     /     03",13,LIME,true);
         label(header,"Agents & servers",30,Color.WHITE,true);
         long gb = Environment.getDataDirectory().getUsableSpace() / (1L << 30);
         label(header,Build.MODEL + "   ·   " + Build.SUPPORTED_ABIS[0] + "   ·   " + gb + " GB free",14,Color.WHITE,false);
-        status = label(header,"",14,LIME,true);
-        setup = button(header,"Connect Termux",v -> connect());
+        progress = label(header,"Ready for setup",16,LIME,true);
+        bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true); bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(LIME));
+        header.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));
+        label(header,"Install Debian, OpenCode, Codex, Claude Code and T3 Code. Use Wi-Fi and allow several GB. T3 opens in your browser when ready for sign-in.",15,Color.WHITE,false);
+        start = button(header,"Set up & start worker",v -> launchWorker(false));
+        start.setBackground(shape(LIME)); start.setTextColor(INK);
+        openT3 = button(header,"Open T3 Code",v -> {
+            String url=WorkerService.localLink;
+            if (url.isEmpty()) url="http://127.0.0.1:3773/";
+            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); WorkerService.localLink=""; }
+            catch (ActivityNotFoundException e) { message("Install a browser to open T3 Code."); }
+        });
+        openT3.setBackground(shape(LIME)); openT3.setTextColor(INK);
+        stop = button(header,"Stop worker",v -> stopService(new Intent(this,WorkerService.class)));
+        stop.setBackground(shape(0xff35554a));
+        CheckBox details = new CheckBox(this); details.setText("Show setup details"); details.setTextColor(Color.WHITE); header.addView(details);
+        logs = label(header,"",12,Color.WHITE,false); logs.setTextIsSelectable(true); logs.setTypeface(Typeface.MONOSPACE);
+        logs.setMaxLines(10); logs.setMovementMethod(new android.text.method.ScrollingMovementMethod());
+        logs.setVisibility(View.GONE);
+        details.setOnCheckedChangeListener((b,on) -> logs.setVisibility(on?View.VISIBLE:View.GONE));
+        remote = card(Color.WHITE);
+        label(remote,"Connect another device",20,INK,true);
+        label(remote,"Choose LAN instead of local setup to pair another device. The link works once for five minutes. Restart for a new link.",15,MUTE,false);
+        pairing=button(remote,"Show pairing code",v -> {
+            TextView link=new TextView(this); link.setTextIsSelectable(true); link.setText(WorkerService.remoteLink); link.setPadding(dp(20),dp(12),dp(20),dp(12));
+            LinearLayout content=column();
+            if (!WorkerService.qr.isEmpty()) {
+                ImageView image=new ImageView(this);
+                image.setImageBitmap(pairingCode(WorkerService.qr));
+                image.setAdjustViewBounds(true);
+                content.addView(image,new LinearLayout.LayoutParams(-1,-2));
+            }
+            content.addView(link);
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Private · grants access").setView(content).setPositiveButton("Close",null).create();
+            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); dialog.show();
+        });
+        button(remote,"Start with LAN pairing",v -> new AlertDialog.Builder(this).setTitle("Enable LAN access?")
+            .setMessage("This exposes T3 on Wi-Fi. Use a trusted network and keep pairing links private.")
+            .setPositiveButton("Start",(d,w) -> launchWorker(true)).setNegativeButton("Cancel",null).show());
+        CheckBox advanced = new CheckBox(this); advanced.setText("Advanced · separate Termux workspace & OCI"); page.addView(advanced);
+        LinearLayout main=page;
+        page=new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); main.addView(page); page.setVisibility(View.GONE);
+        advanced.setOnCheckedChangeListener((b,on) -> page.setVisibility(on?View.VISIBLE:View.GONE));
+        LinearLayout legacy=card(INK);
+        status = label(legacy,"",14,LIME,true);
+        setup = button(legacy,"Connect Termux",v -> connect());
         setup.setBackground(shape(LIME)); setup.setTextColor(INK);
         containers();
         LinearLayout install = card(Color.WHITE);
@@ -74,13 +144,36 @@ public class MainActivity extends Activity {
         vpn = button(network,"Tailscale",v -> open(VPN,"https://tailscale.com/download/android"));
     }
 
+    // T3 prints two rows per terminal character. Preserve its one-time grant without a web QR service.
+    Bitmap pairingCode(String block) {
+        String[] rows=block.split("\n");
+        int width=0;
+        for (String line:rows) width=Math.max(width,line.length());
+        int size=Math.max(width,rows.length*2)+8;
+        Bitmap code=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+        code.eraseColor(Color.WHITE);
+        for (int y=0;y<rows.length;y++) for (int x=0;x<rows[y].length();x++) {
+            char c=rows[y].charAt(x);
+            if (c=='█'||c=='▀') code.setPixel(x+4,y*2+4,Color.BLACK);
+            if (c=='█'||c=='▄') code.setPixel(x+4,y*2+5,Color.BLACK);
+        }
+        return Bitmap.createScaledBitmap(code,size*10,size*10,false);
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        handler.post(refresh);
         boolean installed = installed(TERMUX);
         boolean supported = Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a") || Arrays.asList(Build.SUPPORTED_ABIS).contains("x86_64");
         status.setText(!supported ? "Requires 64-bit ARM or x86 Android" : !installed ? "Termux required" : granted() ? "Termux permission granted" : "Termux setup needed");
         setup.setText(!installed ? "Get Termux" : "Termux setup & permissions");
         vpn.setText(installed(VPN) ? "Open Tailscale" : "Get Tailscale");
+    }
+
+    @Override protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
+    void launchWorker(boolean lan) {
+        if (WorkerService.running) { message("Stop the current worker first."); return; }
+        startForegroundService(new Intent(this,WorkerService.class).putExtra("lan",lan));
     }
 
     boolean installed(String pkg) { return getPackageManager().getLaunchIntentForPackage(pkg) != null; }

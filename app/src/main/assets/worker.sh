@@ -48,7 +48,7 @@ action=$1
 shift
 case "$action" in
   install)
-    echo '[4/4] Installing selected tools'
+    echo 'Installing selected tools'
     failed=0
     for tool in "$@"; do
       case "$tool" in
@@ -67,7 +67,7 @@ case "$action" in
       fi
     done
     (( failed == 0 )) || exit 1
-    echo 'Setup complete. Open an agent in Nut Cloud to sign in.' ;;
+    echo 'Selected tools verified.' ;;
   check)
     cat /etc/debian_version
     df -h .
