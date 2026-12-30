@@ -2,6 +2,17 @@
 
 Experimental Android launcher for a persistent Debian 13 coding workspace on a spare phone. The APK contains the dashboard and setup script. Termux runs the terminal sessions and downloads Linux; Tailscale runs as an Android VPN. No root required. Unofficial project, independent of DroidDeck, Termux and the tool vendors.
 
+## Local OCI containers
+
+After connecting Termux (steps 1–3 below), you can run a server without installing Debian or the agents. Nut Cloud uses [PRoot-Distro 5.12](https://github.com/termux/proot-distro/tree/v5.12.0) directly in Termux. If an older version lacks `run`, `ps` or `kill`, upgrade Termux packages first.
+
+1. Tap **Start web**. On first use it installs `busybox:1.37.0-musl` into `nut-web`. Keep its foreground Termux session alive. Return to Nut Cloud and open `http://127.0.0.1:8080/`.
+2. **Edit /www in shell** opens a second session. Try `echo 'Hello from my phone' > index.html`, then `exit` and reload the page. The files persist across restarts. BusyBox httpd supports CGI; serve only trusted content.
+3. **Stop web** closes every session in `nut-web`. To share the site, choose **Serve on LAN** and visit `http://PHONE_IP:8080/` from a trusted device. This listens on all interfaces with no authentication or encryption. Loopback mode is also reachable by other local apps.
+4. For another public image enter a tagged reference such as `hello-world:latest` and choose **Pull & run**. This example prints a message and exits. Long-running servers should stay in the foreground. **List containers & sessions** shows installed filesystems and active processes in Termux. **Stop image** uses the exact same reference. Each reference maps to `nut-oci-` plus the first 16 hex characters of its SHA-256. The Debian agent workspace is separate.
+
+Images are downloaded once; restarting reuses the writable filesystem even if the registry tag changes. Reserve the `nut-web` and `nut-oci-` names. To delete a stopped container and its data, back it up and use `proot-distro remove NAME` in Termux. Registry ports, private credentials, arbitrary launch arguments, Docker Compose, port publishing and automatic startup are outside this version. Use images for the phone's CPU that listen on free unprivileged ports. Services share the phone's network, and PRoot cannot securely sandbox an untrusted image. Only run trusted software. Some images require capabilities, mounts or kernel features Android does not provide.
+
 ## First run
 
 1. Use 64-bit ARM Android 8+ (x86-64 also supported by the installer). Start with several GB free, power and Wi-Fi. Older kernels, 32-bit Android builds, limited RAM and vendor process limits may prevent individual agents from working. The Android version alone does not guarantee compatibility.
@@ -24,6 +35,7 @@ Use a full JDK 17 or 21, Android SDK platform 36 and build tools 35.0.0. Set `AN
 ```sh
 ./gradlew assembleDebug lintDebug
 bash tests/worker.sh    # simulated Termux commands and guest dispatch
+bash tests/containers.sh # simulated OCI lifecycle, input and isolation checks
 bash tests/debian.sh    # optional: Docker, network and several GB of temporary space
 ```
 

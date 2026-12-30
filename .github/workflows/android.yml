@@ -14,6 +14,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: bash tests/worker.sh
+      - run: bash tests/containers.sh
       - run: ./gradlew assembleDebug lintDebug
       - uses: actions/upload-artifact@v4
         with:

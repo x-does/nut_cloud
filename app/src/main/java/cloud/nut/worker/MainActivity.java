@@ -40,12 +40,13 @@ public class MainActivity extends Activity {
         setContentView(scroll);
         LinearLayout header = card(INK);
         label(header,"NUT CLOUD     /     01",13,LIME,true);
-        label(header,"Agent worker",30,Color.WHITE,true);
+        label(header,"Agents & servers",30,Color.WHITE,true);
         long gb = Environment.getDataDirectory().getUsableSpace() / (1L << 30);
         label(header,Build.MODEL + "   ·   " + Build.SUPPORTED_ABIS[0] + "   ·   " + gb + " GB free",14,Color.WHITE,false);
         status = label(header,"",14,LIME,true);
         setup = button(header,"Connect Termux",v -> connect());
         setup.setBackground(shape(LIME)); setup.setTextColor(INK);
+        containers();
         LinearLayout install = card(Color.WHITE);
         label(install,"Debian 13",22,INK,true);
         label(install,"Choose tools to install or repair. Unchecked tools stay installed. Allow several GB and keep Termux open.",15,MUTE,false);
@@ -102,13 +103,63 @@ public class MainActivity extends Activity {
             }).show();
     }
 
+    void containers() {
+        LinearLayout panel = card(Color.WHITE);
+        label(panel,"Local containers",22,INK,true);
+        label(panel,"BusyBox web server  ·  port 8080",16,MUTE,true);
+        label(panel,"Starts on this phone. Keep Termux open for logs. Stop ends all sessions for this container, including its shell.",15,MUTE,false);
+        pair(panel,"Start web","web","Stop web","stop-web");
+        button(panel,"Open http://127.0.0.1:8080",v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:8080/"))); }
+            catch (ActivityNotFoundException e) { message("Open http://127.0.0.1:8080 in a browser."); }
+        });
+        button(panel,"Edit /www in shell",v -> run("edit-web"));
+        button(panel,"Serve on LAN",v -> confirmContainer("lan-web","", "This serves /www on all interfaces over unencrypted HTTP without a password. Stop the local server first. Only share public files on a trusted network."));
+        label(panel,"\nOther OCI images",18,INK,true);
+        label(panel,"Enter a public image with a tag. Starts its default command and reuses the same files on later runs.",15,MUTE,false);
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("repository/image:tag");
+        input.setText(prefs.getString("image",""));
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        panel.addView(input);
+        LinearLayout row = new LinearLayout(this);
+        panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        button(row,"Pull & run",v -> customImage(input,true));
+        button(row,"Stop image",v -> customImage(input,false));
+        button(panel,"List containers & sessions",v -> run("status"));
+    }
+
+    void customImage(EditText field,boolean start) {
+        String image = field.getText().toString().trim();
+        if (image.length()>180 || !image.matches("[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}")) {
+            field.setError("Use a tagged image, for example busybox:1.37.0-musl"); return;
+        }
+        if (start) confirmContainer("start",image,"Run " + image + "? Only run images you trust. PRoot shares Termux permissions and the phone’s network. The image may expose services to other devices.");
+        else dispatch("containers.sh","stop",image);
+    }
+
+    void confirmContainer(String action,String image,String text) {
+        new AlertDialog.Builder(this).setTitle("Start container?").setMessage(text)
+            .setPositiveButton("Start",(d,w) -> {
+                if (!image.isEmpty()) prefs.edit().putString("image",image).apply();
+                dispatch("containers.sh",action,image);
+            }).setNegativeButton("Cancel",null).show();
+    }
+
     void run(String action) {
+        boolean container = action.equals("web") || action.equals("stop-web") || action.equals("edit-web") || action.equals("status");
+        dispatch(container ? "containers.sh" : "worker.sh",action,"");
+    }
+
+    void dispatch(String asset,String action,String image) {
         if (Build.SUPPORTED_64_BIT_ABIS.length == 0) { message("A 64-bit Android installation is required."); return; }
         if (!installed(TERMUX) || !granted()) { connect(); return; }
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open("worker.sh"), StandardCharsets.UTF_8))) {
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open(asset), StandardCharsets.UTF_8))) {
             StringBuilder script = new StringBuilder();
             for (String line; (line=in.readLine())!=null;) script.append(line).append('\n');
             List<String> args = new ArrayList<>(Arrays.asList("-c",script.toString(),"nut",action));
+            if (!image.isEmpty()) args.add(image);
             if (action.equals("install")) tools.forEach((key,box) -> { if(box.isChecked()) args.add(key); });
             Intent cmd = new Intent("com.termux.RUN_COMMAND").setClassName(TERMUX,"com.termux.app.RunCommandService")
                 .putExtra("com.termux.RUN_COMMAND_PATH","/data/data/com.termux/files/usr/bin/bash")
