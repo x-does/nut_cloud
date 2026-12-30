@@ -8,6 +8,9 @@ action=$1
 shift
 case "$action" in
   install)
+    # Keep provisioning downloads separate from the user's npm cache.
+    export npm_config_cache="$HOME/.nut-install-cache"
+    trap 'rm -rf -- "$npm_config_cache"' EXIT
     echo 'Installing selected tools'
     failed=0
     for tool in "$@"; do

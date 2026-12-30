@@ -33,12 +33,14 @@ public final class WorkerService extends Service {
             try {
                 status="1/4  ·  Preparing Debian";
                 synchronized (Linux.class) {
+                    if (!linux.root.exists()) linux.requireSpace(3072);
                     linux.prepare();
                     if (!new File(linux.root,".nut-packages-3").exists()) {
                         status="2/4  ·  Installing Linux packages";
+                        linux.requireSpace(1024);
                         run("cat /etc/debian_version; rm -rf /var/lib/apt/lists/*; apt-get update -o APT::Update::Error-Mode=any; " +
                             "dpkg --configure -a; apt-get install -y --no-install-recommends ca-certificates git openssh-client curl ripgrep less nodejs npm passwd procps python3; " +
-                            "id worker >/dev/null 2>&1 || useradd -u 1000 -m -s /bin/bash worker; apt-get clean",true,false);
+                            "id worker >/dev/null 2>&1 || useradd -u 1000 -m -s /bin/bash worker; apt-get clean; rm -rf /var/lib/apt/lists/*",true,false);
                         linux.write(".nut-packages-3","ok");
                     }
                 }
@@ -50,12 +52,14 @@ public final class WorkerService extends Service {
                         String marker=".nut-"+tool+"-3";
                         if (!repair && new File(linux.root,marker).exists()) continue;
                         status="3/4  ·  Installing "+tool;
+                        linux.requireSpace(tool.equals("t3")?512:1024);
                         if (tool.equals("claude") || tool.equals("opencode")) run(Linux.asset(this,"native-agent.sh"),false,false,tool);
                         else run(guest,false,false,"install",tool);
                         linux.write(marker,"ok");
                     }
                     linux.write(".nut-ready-3","ok");
                 }
+                if (!new File(linux.root,"home/worker/.t3/runtime").exists()) linux.requireSpace(1024);
                 status="4/4  ·  Starting T3 Code";
                 run("export PATH=$HOME/.local/bin:$PATH; cd ~/workspace; exec t3 serve --port 3773 "+(lan?"--lan":"--host 127.0.0.1"),false,true);
                 status="T3 stopped";

@@ -27,8 +27,17 @@ final class Linux {
         }
     }
 
+    static String space(long bytes) {
+        return String.format(Locale.US,"%.2f GiB",bytes/(double)(1L<<30));
+    }
+
+    void requireSpace(int mib) throws IOException {
+        long free=ctx.getFilesDir().getUsableSpace(), need=(long)mib<<20;
+        if (free<need) throw new IOException(space(free)+" free · need "+space(need)+" for this step. Free space and retry.");
+    }
+
     void prepare() throws Exception {
-        if (!root.exists() && ctx.getFilesDir().getUsableSpace() < 4L*1024*1024*1024) throw new IOException("Free at least 4 GB, then retry.");
+        if (!root.exists()) requireSpace(768);
         unpack(root, "");
         ConnectivityManager manager = ctx.getSystemService(ConnectivityManager.class);
         LinkProperties net = manager.getLinkProperties(manager.getActiveNetwork());

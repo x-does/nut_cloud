@@ -21,13 +21,14 @@ public class MainActivity extends Activity {
     LinearLayout page;
     Button vpn, start, stop, openT3, pairing, copyToken;
     boolean requestingToken;
-    TextView progress, logs;
+    TextView progress, logs, storage;
     ProgressBar bar;
     LinearLayout remote;
     final Handler handler = new Handler(Looper.getMainLooper());
     final Runnable refresh = new Runnable() {
         public void run() {
             progress.setText(WorkerService.status);
+            storage.setText(Build.MODEL+" · "+Build.SUPPORTED_ABIS[0]+" · "+Linux.space(getFilesDir().getUsableSpace())+" free");
             bar.setVisibility(WorkerService.running && !WorkerService.ready ? View.VISIBLE : View.GONE);
             start.setText(new File(getFilesDir(),"debian/.nut-ready-3").exists()?"Start worker":WorkerService.status.startsWith("Setup stopped")?"Retry setup":"Set up & start worker");
             remote.setVisibility(WorkerService.running && WorkerService.remoteLink.isEmpty()?View.GONE:View.VISIBLE);
@@ -67,13 +68,12 @@ public class MainActivity extends Activity {
         LinearLayout header = card(INK);
         label(header,"NUT CLOUD     /     04",13,LIME,true);
         label(header,"Agents & servers",30,Color.WHITE,true);
-        long gb = Environment.getDataDirectory().getUsableSpace() / (1L << 30);
-        label(header,Build.MODEL + "   ·   " + Build.SUPPORTED_ABIS[0] + "   ·   " + gb + " GB free",14,Color.WHITE,false);
+        storage=label(header,"",14,Color.WHITE,false);
         progress = label(header,"Ready for setup",16,LIME,true);
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setIndeterminate(true); bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(LIME));
         header.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));
-        label(header,"Install Debian, OpenCode, Codex, Claude Code and T3 Code. Use Wi-Fi and allow several GB. T3 opens in your browser when ready for sign-in.",15,Color.WHITE,false);
+        label(header,"Install Debian, OpenCode, Codex, Claude Code and T3 Code. Use Wi-Fi. First setup needs 3 GiB free; 4 GiB recommended. T3 opens in your browser when ready for sign-in.",15,Color.WHITE,false);
         start = button(header,"Set up & start worker",v -> launchWorker(false));
         start.setBackground(shape(LIME)); start.setTextColor(INK);
         openT3 = button(header,"Open T3 Code",v -> requestToken(true));
