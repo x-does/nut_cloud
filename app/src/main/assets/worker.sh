@@ -1,43 +1,3 @@
-# Invoked with bash -c from a foreground Termux session.
-set -Eeuo pipefail
-trap 'rc=$?; echo "Nut Cloud stopped (exit $rc). Check the output above, then retry." >&2; exit "$rc"' ERR
-name=nut-cloud
-action=${1:?Missing action}
-shift
-case "$action" in
-  install|shell|check|opencode|codex|claude|serve|lan|pair) ;;
-  *) echo 'Unknown action' >&2; exit 64 ;;
-esac
-
-if [[ $action == install ]]; then
-  echo '[1/4] Preparing Termux'
-  pkg update -y
-  pkg install -y proot-distro util-linux
-  exec 9>"$HOME/.nut-cloud.lock"
-  flock -n 9 || { echo 'A setup is already running.'; exit 1; }
-  echo '[2/4] Checking Debian 13'
-  installed=$(proot-distro list --quiet)
-  if ! grep -Fxq "$name" <<<"$installed"; then
-    proot-distro install debian:trixie-slim --name "$name"
-  fi
-fi
-
-guest=(proot-distro login "$name" --isolated)
-if [[ $action == install ]]; then
-  echo '[3/4] Installing Linux packages'
-  "${guest[@]}" -- /bin/bash -ec '
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update
-    apt-get install -y --no-install-recommends ca-certificates git openssh-client curl ripgrep less nodejs npm passwd procps
-    if [[ " $* " == *" docker "* ]]; then
-      apt-get install -y --no-install-recommends docker-cli
-    fi
-    id worker >/dev/null 2>&1 || useradd -m -s /bin/bash worker
-    apt-get clean
-  ' nut "$@"
-fi
-
-program=$(cat <<'GUEST'
 set -eu
 export HOME=/home/worker
 export PATH="$HOME/.local/bin:$PATH"
@@ -84,7 +44,5 @@ case "$action" in
   serve) exec t3 serve --host 127.0.0.1 ;;
   lan) exec t3 serve --lan ;;
   pair) exec t3 pair ;;
+  *) exit 64 ;;
 esac
-GUEST
-)
-"${guest[@]}" --user worker -- /bin/bash -c "$program" nut "$action" "$@"

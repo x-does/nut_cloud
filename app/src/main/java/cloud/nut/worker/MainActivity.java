@@ -2,7 +2,6 @@ package cloud.nut.worker;
 
 import android.app.*;
 import android.content.*;
-import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -14,14 +13,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    static final String TERMUX = "com.termux", VPN = "com.tailscale.ipn";
-    static final String PERMISSION = "com.termux.permission.RUN_COMMAND";
-    static final String ENABLE = "mkdir -p ~/.termux && printf '\\nallow-external-apps=true\\n' >> ~/.termux/termux.properties && termux-reload-settings";
+    static final String VPN="com.tailscale.ipn";
+    TextView sessions, console;
+    EditText image;
+    final Set<String> installedImages=new TreeSet<>();
     static final int INK = 0xff122e29, MUTE = 0xff48645c, LIME = 0xffc7ff84;
-    final Map<String,CheckBox> tools = new LinkedHashMap<>();
     LinearLayout page;
-    TextView status;
-    Button setup, vpn, start, stop, openT3, pairing, copyToken;
+    Button vpn, start, stop, openT3, pairing, copyToken;
     boolean requestingToken;
     TextView progress, logs;
     ProgressBar bar;
@@ -46,6 +44,7 @@ public class MainActivity extends Activity {
                 logs.setText(WorkerService.output);
                 logs.post(() -> { if (logs.getLayout()!=null) logs.scrollTo(0,Math.max(0,logs.getLayout().getHeight()-logs.getHeight()+dp(12))); });
             }
+            updateJobs();
             handler.postDelayed(this,500);
         }
     };
@@ -66,7 +65,7 @@ public class MainActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
         LinearLayout header = card(INK);
-        label(header,"NUT CLOUD     /     03",13,LIME,true);
+        label(header,"NUT CLOUD     /     04",13,LIME,true);
         label(header,"Agents & servers",30,Color.WHITE,true);
         long gb = Environment.getDataDirectory().getUsableSpace() / (1L << 30);
         label(header,Build.MODEL + "   ·   " + Build.SUPPORTED_ABIS[0] + "   ·   " + gb + " GB free",14,Color.WHITE,false);
@@ -107,36 +106,26 @@ public class MainActivity extends Activity {
         button(remote,"Start with LAN pairing",v -> new AlertDialog.Builder(this).setTitle("Enable LAN access?")
             .setMessage("This exposes T3 on Wi-Fi. Use a trusted network and keep pairing links private.")
             .setPositiveButton("Start",(d,w) -> launchWorker(true)).setNegativeButton("Cancel",null).show());
-        CheckBox advanced = new CheckBox(this); advanced.setText("Advanced · separate Termux workspace & OCI"); page.addView(advanced);
-        LinearLayout main=page;
-        page=new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); main.addView(page); page.setVisibility(View.GONE);
-        advanced.setOnCheckedChangeListener((b,on) -> page.setVisibility(on?View.VISIBLE:View.GONE));
-        LinearLayout legacy=card(INK);
-        status = label(legacy,"",14,LIME,true);
-        setup = button(legacy,"Connect Termux",v -> connect());
-        setup.setBackground(shape(LIME)); setup.setTextColor(INK);
         containers();
-        LinearLayout install = card(Color.WHITE);
-        label(install,"Debian 13",22,INK,true);
-        label(install,"Choose tools to install or repair. Unchecked tools stay installed. Allow several GB and keep Termux open.",15,MUTE,false);
-        tool(install,"opencode","OpenCode",true);
-        tool(install,"codex","Codex",true);
-        tool(install,"claude","Claude Code",true);
-        tool(install,"t3","T3 Code",true);
-        tool(install,"docker","Docker CLI  ·  remote engine",false);
-        button(install,"Install Linux & selected tools",v -> run("install"));
-        LinearLayout work = card(Color.WHITE);
-        label(work,"Workspace",22,INK,true);
-        label(work,"Sign in from each agent’s terminal. Keep the T3 session open while working. Ctrl+C stops it.",15,MUTE,false);
-        pair(work,"Linux shell","shell","Check tools","check");
-        pair(work,"OpenCode","opencode","Codex","codex");
-        pair(work,"Claude Code","claude","Local T3","serve");
-        button(work,"Start T3 for remote access",v -> new AlertDialog.Builder(this)
-            .setTitle("Allow network connections?")
-            .setMessage("T3 will listen on the local network, including Wi-Fi. Use a trusted network only. Return here to pair, and keep the pairing link private.")
-            .setPositiveButton("Start on LAN",(d,w) -> run("lan"))
-            .setNegativeButton("Cancel",null).show());
-        button(work,"Pair with running T3",v -> run("pair"));
+        LinearLayout work=card(Color.WHITE);
+        label(work,"Debian workspace",22,INK,true);
+        label(work,"After worker setup, check your tools or run a command in ~/workspace. For interactive agents, use T3’s terminal.",15,MUTE,false);
+        button(work,"Check tools",v -> workspace("for tool in t3 opencode codex claude git node docker; do echo $tool; timeout 60 $tool --version || true; done"));
+        EditText command=new EditText(this);
+        command.setHint("Linux command, e.g. ls -la"); work.addView(command);
+        button(work,"Run command",v -> workspace(command.getText().toString()));
+        button(work,"Install Docker CLI for remote hosts",v -> {
+            if (WorkerService.running) { message("Stop the worker before changing packages."); return; }
+            dispatch(ContainerService.TOOLS,"admin","apt-get update -o APT::Update::Error-Mode=any; apt-get install -y --no-install-recommends docker-cli; docker --version");
+        });
+        button(work,"Repair coding tools",v -> {
+            if (WorkerService.running) { message("Stop the worker first."); return; }
+            new AlertDialog.Builder(this).setTitle("Reinstall all four tools?").setMessage("This downloads the pinned versions again and restarts T3. Projects stay in place.")
+                .setPositiveButton("Repair",(d,w) -> startForegroundService(new Intent(this,WorkerService.class).putExtra("repair",true)))
+                .setNegativeButton("Cancel",null).show();
+        });
+        console=label(work,"",14,INK,false); console.setTextIsSelectable(true);
+        button(work,"Stop command",v -> stopJob(ContainerService.TOOLS));
         LinearLayout network = card(Color.WHITE);
         label(network,"Private network",21,INK,true);
         label(network,"Connect Tailscale on Android for access to private hosts. Docker needs a separate engine over SSH.",15,MUTE,false);
@@ -162,10 +151,6 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         handler.post(refresh);
-        boolean installed = installed(TERMUX);
-        boolean supported = Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a") || Arrays.asList(Build.SUPPORTED_ABIS).contains("x86_64");
-        status.setText(!supported ? "Requires 64-bit ARM or x86 Android" : !installed ? "Termux required" : granted() ? "Termux permission granted" : "Termux setup needed");
-        setup.setText(!installed ? "Get Termux" : "Termux setup & permissions");
         vpn.setText(installed(VPN) ? "Open Tailscale" : "Get Tailscale");
     }
 
@@ -221,92 +206,118 @@ public class MainActivity extends Activity {
     }
 
     boolean installed(String pkg) { return getPackageManager().getLaunchIntentForPackage(pkg) != null; }
-    boolean granted() { return checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED; }
     void open(String pkg,String url) {
         Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
         try { startActivity(launch != null ? launch : new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
         catch (ActivityNotFoundException e) { message("Open " + url + " in a browser."); }
     }
 
-    void connect() {
-        if (!installed(TERMUX)) { open(TERMUX,"https://f-droid.org/packages/com.termux/"); return; }
-        new AlertDialog.Builder(this).setTitle("Connect Termux")
-            .setMessage("1. Copy the command and paste it once into a fresh Termux prompt. This enables external commands for apps with Termux permission. Only grant it to trusted apps.\n\n" + ENABLE + "\n\n2. Return here and grant permission. If denied, check Android Settings → Apps → Nut Cloud → Permissions.")
-            .setPositiveButton("Copy & open",(d,w) -> {
-                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Termux setup",ENABLE));
-                open(TERMUX,"https://f-droid.org/packages/com.termux/");
-            }).setNegativeButton(granted()?"Done":"Grant permission",(d,w) -> {
-                if (!granted()) requestPermissions(new String[]{PERMISSION},1);
-            }).show();
+    void updateJobs() {
+        StringBuilder text=new StringBuilder();
+        Set<String> names=new LinkedHashSet<>();
+        names.add(ContainerService.WEB);
+        names.addAll(installedImages);
+        names.addAll(ContainerService.jobs.keySet());
+        for (String name:names) {
+            ContainerService.Job job=ContainerService.jobs.get(name);
+            String state=job==null ? "Installed · stopped" : job.state;
+            if (job!=null && !job.log.isEmpty()) state+="\n"+job.log.trim();
+            if (name.equals(ContainerService.TOOLS)) {
+                if (!console.getText().toString().equals(state)) console.setText(state);
+            } else text.append(name).append(" · ").append(state).append("\n");
+        }
+        if (!sessions.getText().toString().contentEquals(text)) sessions.setText(text);
+    }
+
+    void stopJob(String name) {
+        ContainerService.Job job=ContainerService.jobs.get(name);
+        if (job==null || !job.active) message("Already stopped");
+        else job.stop();
+    }
+
+    void workspace(String script) {
+        if (!script.trim().isEmpty()) dispatch(ContainerService.TOOLS,"command","export PATH=$HOME/.local/bin:$PATH; cd ~/workspace; "+script);
+    }
+
+    void dispatch(String name,String action,String script) {
+        if (name.equals(ContainerService.TOOLS) && !new File(getFilesDir(),"debian/.nut-ready-3").exists()) {
+            message("Finish worker setup first."); return;
+        }
+        ContainerService.Job job=ContainerService.jobs.get(name);
+        if (job!=null && job.active) { message("Already active · stop it first"); return; }
+        startForegroundService(new Intent(this,ContainerService.class).setAction(action).putExtra("name",name).putExtra("script",script));
+    }
+
+    void editSite() {
+        File page=ContainerService.site(this);
+        EditText html=new EditText(this);
+        try { html.setText(page.exists()?new String(java.nio.file.Files.readAllBytes(page.toPath()),StandardCharsets.UTF_8):ContainerService.WELCOME); }
+        catch (IOException e) { message(e.getMessage()); return; }
+        new AlertDialog.Builder(this).setTitle("/www/index.html").setView(html).setPositiveButton("Save",(d,w) -> {
+            try {
+                page.getParentFile().mkdirs();
+                java.nio.file.Files.write(page.toPath(),html.getText().toString().getBytes(StandardCharsets.UTF_8));
+                message("Saved · reload the page");
+            } catch (IOException e) { message(e.getMessage()); }
+        }).setNegativeButton("Cancel",null).show();
     }
 
     void containers() {
         LinearLayout panel = card(Color.WHITE);
         label(panel,"Local containers",22,INK,true);
         label(panel,"BusyBox web server  ·  port 8080",16,MUTE,true);
-        label(panel,"Starts on this phone. Keep Termux open for logs. Stop ends all sessions for this container, including its shell.",15,MUTE,false);
-        pair(panel,"Start web","web","Stop web","stop-web");
+        label(panel,"busybox:1.37.0-musl is bundled. Start locally or share on a trusted network.",15,MUTE,false);
+        LinearLayout web=new LinearLayout(this); panel.addView(web);
+        button(web,"Start web",v -> dispatch(ContainerService.WEB,"web",""));
+        button(web,"Stop web",v -> stopJob(ContainerService.WEB));
         button(panel,"Open http://127.0.0.1:8080",v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("http://127.0.0.1:8080/"))); }
             catch (ActivityNotFoundException e) { message("Open http://127.0.0.1:8080 in a browser."); }
         });
-        button(panel,"Edit /www in shell",v -> run("edit-web"));
-        button(panel,"Serve on LAN",v -> confirmContainer("lan-web","", "This serves /www on all interfaces over unencrypted HTTP without a password. Stop the local server first. Only share public files on a trusted network."));
-        label(panel,"\nOther OCI images",18,INK,true);
-        label(panel,"Enter a public image with a tag. Starts its default command and reuses the same files on later runs.",15,MUTE,false);
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setHint("repository/image:tag");
-        input.setText(prefs.getString("image",""));
-        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        panel.addView(input);
-        LinearLayout row = new LinearLayout(this);
-        panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
-        button(row,"Pull & run",v -> customImage(input,true));
-        button(row,"Stop image",v -> customImage(input,false));
-        button(panel,"List containers & sessions",v -> run("status"));
+        button(panel,"Edit /www/index.html",v -> editSite());
+        button(panel,"Serve on LAN",v -> new AlertDialog.Builder(this).setTitle("Share on all interfaces?")
+            .setMessage("Anyone on the network can read your site over unencrypted HTTP. Stop the local server first.")
+            .setPositiveButton("Share",(d,w) -> dispatch(ContainerService.WEB,"lan","")).setNegativeButton("Cancel",null).show());
+        label(panel,"\nDocker Hub images",19,INK,true);
+        label(panel,"Public Linux images for this CPU. Pull saves a writable copy. Run uses its default command. Only use trusted images.",15,MUTE,false);
+        image=new EditText(this); image.setSingleLine(true); image.setHint("repository/image:tag");
+        image.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        image.setText(prefs.getString("image","hello-world:latest")); panel.addView(image);
+        LinearLayout row=new LinearLayout(this); panel.addView(row);
+        button(row,"Pull",v -> custom("pull"));
+        button(row,"Run",v -> custom("run"));
+        button(row,"Stop",v -> custom("stop"));
+        button(panel,"Choose installed image",v -> {
+            loadImages();
+            if (installedImages.isEmpty()) { message("No custom images installed yet"); return; }
+            String[] list=installedImages.toArray(new String[0]);
+            new AlertDialog.Builder(this).setItems(list,(d,i) -> image.setText(list[i])).show();
+        });
+        label(panel,"\nContainers & output",18,INK,true);
+        sessions=label(panel,"",14,INK,false); sessions.setTextIsSelectable(true);
+        loadImages();
     }
 
-    void customImage(EditText field,boolean start) {
-        String image = field.getText().toString().trim();
-        if (image.length()>180 || !image.matches("[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}")) {
-            field.setError("Use a tagged image, for example busybox:1.37.0-musl"); return;
+    void loadImages() {
+        File[] dirs=ContainerService.index(this).listFiles();
+        if (dirs!=null) for (File dir:dirs) {
+            if (dir.getName().endsWith(".tmp")) continue;
+            try { installedImages.add(new String(java.nio.file.Files.readAllBytes(new File(dir,"image").toPath()),StandardCharsets.UTF_8)); }
+            catch (IOException ignored) { /* incomplete install */ }
         }
-        if (start) confirmContainer("start",image,"Run " + image + "? Only run images you trust. PRoot shares Termux permissions and the phone’s network. The image may expose services to other devices.");
-        else dispatch("containers.sh","stop",image);
     }
 
-    void confirmContainer(String action,String image,String text) {
-        new AlertDialog.Builder(this).setTitle("Start container?").setMessage(text)
-            .setPositiveButton("Start",(d,w) -> {
-                if (!image.isEmpty()) prefs.edit().putString("image",image).apply();
-                dispatch("containers.sh",action,image);
-            }).setNegativeButton("Cancel",null).show();
-    }
-
-    void run(String action) {
-        boolean container = action.equals("web") || action.equals("stop-web") || action.equals("edit-web") || action.equals("status");
-        dispatch(container ? "containers.sh" : "worker.sh",action,"");
-    }
-
-    void dispatch(String asset,String action,String image) {
-        if (Build.SUPPORTED_64_BIT_ABIS.length == 0) { message("A 64-bit Android installation is required."); return; }
-        if (!installed(TERMUX) || !granted()) { connect(); return; }
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open(asset), StandardCharsets.UTF_8))) {
-            StringBuilder script = new StringBuilder();
-            for (String line; (line=in.readLine())!=null;) script.append(line).append('\n');
-            List<String> args = new ArrayList<>(Arrays.asList("-c",script.toString(),"nut",action));
-            if (!image.isEmpty()) args.add(image);
-            if (action.equals("install")) tools.forEach((key,box) -> { if(box.isChecked()) args.add(key); });
-            Intent cmd = new Intent("com.termux.RUN_COMMAND").setClassName(TERMUX,"com.termux.app.RunCommandService")
-                .putExtra("com.termux.RUN_COMMAND_PATH","/data/data/com.termux/files/usr/bin/bash")
-                .putExtra("com.termux.RUN_COMMAND_ARGUMENTS",args.toArray(new String[0]))
-                .putExtra("com.termux.RUN_COMMAND_WORKDIR","/data/data/com.termux/files/home")
-                .putExtra("com.termux.RUN_COMMAND_BACKGROUND",false)
-                .putExtra("com.termux.RUN_COMMAND_SESSION_ACTION","0");
-            if (startService(cmd) == null) { message("Termux service unavailable. Check your Termux version."); return; }
-            open(TERMUX,"https://f-droid.org/packages/com.termux/");
-        } catch (IOException | RuntimeException e) { message("Could not start Termux: " + e.getMessage()); }
+    void custom(String action) {
+        String name=image.getText().toString().trim();
+        if (name.length()>180 || !name.matches("[a-z0-9]+([._/-][a-z0-9]+)*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}")) {
+            image.setError("Use a tag, e.g. hello-world:latest"); return;
+        }
+        prefs.edit().putString("image",name).apply();
+        if (action.equals("stop")) stopJob(name);
+        else if (action.equals("pull")) dispatch(name,action,"");
+        else new AlertDialog.Builder(this).setTitle("Run "+name+"?")
+            .setMessage("Downloads if needed. This image shares Nut Cloud’s permissions, private data and network. It may open ports on Wi-Fi.")
+            .setPositiveButton("Run",(d,w) -> dispatch(name,action,"")).setNegativeButton("Cancel",null).show();
     }
 
     void message(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
@@ -330,22 +341,11 @@ public class MainActivity extends Activity {
         if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
         view.setPadding(0,0,0,dp(8)); parent.addView(view); return view;
     }
-    void tool(LinearLayout parent,String key,String title,boolean initial) {
-        CheckBox box = new CheckBox(this); box.setText(title); box.setTextColor(INK); box.setMinHeight(dp(48));
-        box.setButtonTintList(android.content.res.ColorStateList.valueOf(0xff337966));
-        box.setChecked(prefs.getBoolean(key,initial));
-        box.setOnCheckedChangeListener((b,on) -> prefs.edit().putBoolean(key,on).apply());
-        tools.put(key,box); parent.addView(box);
-    }
     Button button(LinearLayout parent,String text,View.OnClickListener click) {
         Button btn = new Button(this); btn.setText(text); btn.setAllCaps(false); btn.setOnClickListener(click);
         btn.setBackground(shape(INK)); btn.setTextColor(Color.WHITE); btn.setMinHeight(dp(50));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2); lp.topMargin=dp(8);
         if(parent.getOrientation()==LinearLayout.HORIZONTAL) { lp.width=0; lp.weight=1; if(parent.getChildCount()>0) lp.leftMargin=dp(8); }
         parent.addView(btn,lp); return btn;
-    }
-    void pair(LinearLayout parent,String a,String x,String b,String y) {
-        LinearLayout row = new LinearLayout(this); parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
-        button(row,a,v -> run(x)); button(row,b,v -> run(y));
     }
 }

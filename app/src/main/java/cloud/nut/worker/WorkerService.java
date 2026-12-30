@@ -32,22 +32,25 @@ public final class WorkerService extends Service {
         worker=new Thread(() -> {
             try {
                 status="1/4  ·  Preparing Debian";
-                linux.prepare();
-                if (!new File(linux.root,".nut-packages-3").exists()) {
-                    status="2/4  ·  Installing Linux packages";
-                    run("cat /etc/debian_version; rm -rf /var/lib/apt/lists/*; apt-get update -o APT::Update::Error-Mode=any; " +
-                        "dpkg --configure -a; apt-get install -y --no-install-recommends ca-certificates git openssh-client curl ripgrep less nodejs npm passwd procps; " +
-                        "id worker >/dev/null 2>&1 || useradd -u 1000 -m -s /bin/bash worker; apt-get clean",true,false);
-                    linux.write(".nut-packages-3","ok");
+                synchronized (Linux.class) {
+                    linux.prepare();
+                    if (!new File(linux.root,".nut-packages-3").exists()) {
+                        status="2/4  ·  Installing Linux packages";
+                        run("cat /etc/debian_version; rm -rf /var/lib/apt/lists/*; apt-get update -o APT::Update::Error-Mode=any; " +
+                            "dpkg --configure -a; apt-get install -y --no-install-recommends ca-certificates git openssh-client curl ripgrep less nodejs npm passwd procps python3; " +
+                            "id worker >/dev/null 2>&1 || useradd -u 1000 -m -s /bin/bash worker; apt-get clean",true,false);
+                        linux.write(".nut-packages-3","ok");
+                    }
                 }
-                if (!new File(linux.root,".nut-ready-3").exists()) {
+                boolean repair=intent.getBooleanExtra("repair",false);
+                if (repair || !new File(linux.root,".nut-ready-3").exists()) {
                     status="3/4  ·  Installing agents and T3 Code";
-                    String guest=guestScript("worker.sh");
+                    String guest=Linux.asset(this,"worker.sh");
                     for (String tool : new String[]{"t3","codex","opencode","claude"}) {
                         String marker=".nut-"+tool+"-3";
-                        if (new File(linux.root,marker).exists()) continue;
+                        if (!repair && new File(linux.root,marker).exists()) continue;
                         status="3/4  ·  Installing "+tool;
-                        if (tool.equals("claude") || tool.equals("opencode")) run(guestScript("native-agent.sh"),false,false,tool);
+                        if (tool.equals("claude") || tool.equals("opencode")) run(Linux.asset(this,"native-agent.sh"),false,false,tool);
                         else run(guest,false,false,"install",tool);
                         linux.write(marker,"ok");
                     }
@@ -66,19 +69,6 @@ public final class WorkerService extends Service {
         },"nut-setup");
         worker.start();
         return START_NOT_STICKY;
-    }
-    private String guestScript(String asset) throws IOException {
-        StringBuilder script=new StringBuilder();
-        try (BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open(asset)))) {
-            boolean guest=asset.equals("native-agent.sh");
-            for (String line; (line=in.readLine())!=null;) {
-                if (line.equals("GUEST") && guest) return script.toString();
-                if (guest) script.append(line).append('\n');
-                if (line.endsWith("<<'GUEST'")) guest=true;
-            }
-        }
-        if (asset.equals("native-agent.sh")) return script.toString();
-        throw new IOException("Installer missing");
     }
     private void run(String script,boolean admin,boolean server,String... args) throws Exception {
         if (stopping) throw new InterruptedException();

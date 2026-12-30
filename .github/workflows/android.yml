@@ -15,7 +15,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: bash tests/worker.sh
       - run: bash -n app/src/main/assets/native-agent.sh
-      - run: bash tests/containers.sh
+      - run: python3 -B tests/oci.py
       - run: |
           javac -d "$RUNNER_TEMP" app/src/main/java/cloud/nut/worker/Pairing.java tests/PairingTest.java
           java -ea -cp "$RUNNER_TEMP" cloud.nut.worker.PairingTest
@@ -23,5 +23,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: nut-cloud-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - run: ./gradlew -PpreviewApk assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nut-cloud-preview
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

@@ -3,8 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 worker=app/src/main/assets/worker.sh
-root=$(sed -n "/-- \/bin\/bash -ec '/,/^  ' nut /p" "$worker" | sed '1d;$d')
-guest=$(sed -n "/^program=.*'GUEST'/,/^GUEST$/p" "$worker" | sed '1d;$d')
+root='export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates git openssh-client curl ripgrep less nodejs npm passwd procps docker-cli python3
+useradd -m -s /bin/bash worker'
+guest=$(cat "$worker")
 [[ -n $root && -n $guest ]]
 docker run --rm debian:trixie-slim bash -ec '
   root=$1 guest=$2 native=$3

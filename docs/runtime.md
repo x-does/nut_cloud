@@ -1,8 +1,12 @@
 # Runtime research
 
-## Embedded worker (0.3)
+## Embedded worker (0.4)
 
-The default worker runs directly from the APK. `tools/runtime.py` verifies pinned Debian OCI layers and Android binaries, then prepares per-ABI archives and native libraries. `Linux.java` creates the private filesystem and launches PRoot using the APK's extracted loader. `WorkerService` runs package installation and T3 in a user-started foreground service. Local pairing copies the raw token to the Android clipboard and passes the encoded token in a loopback URL fragment. `t3 pair` issues subsequent grants separately from the LAN QR code. Do not share pairing links or clipboard contents. The separate Termux workspace below remains optional for OCI management.
+The default worker runs directly from the APK. `tools/runtime.py` verifies pinned Debian OCI layers and Android binaries, then prepares per-ABI archives and native libraries. `Linux.java` creates the private filesystem and launches PRoot using the APK's extracted loader. `WorkerService` runs package installation and T3 in a user-started foreground service. Local pairing copies the raw token to the Android clipboard and passes the encoded token in a loopback URL fragment. `t3 pair` issues subsequent grants separately from the LAN QR code. Do not share pairing links or clipboard contents. The APK has no Termux app dependency or command permission.
+
+`ContainerService` holds a separate foreground notification and one process per active image. The bundled [BusyBox musl image](https://github.com/docker-library/busybox) comes from the official per-architecture distribution branches, pinned by SHA-256 in `tools/runtime.py`. Its applets share one binary via symlinks. See [BusyBox sources and build scripts](https://github.com/docker-library/busybox/tree/3347e22c3d3b0eda9458f607a86eb8c25bb3a954/latest-1/musl) and [BusyBox licensing](https://busybox.net/license.html). Preserve corresponding source when redistributing GPL binaries.
+
+`oci.py` runs in Debian, obtains anonymous Docker Hub access over HTTPS, selects the matching Linux manifest and checks SHA-256 descriptors before extracting layers. Tags are mutable and these checks do not authenticate publishers. Each staged filesystem under `/var/lib/nut-images` is renamed after successful extraction. The Android service runs the resulting Entrypoint and Cmd through an independent PRoot invocation with the image working directory, filtered environment and numeric identity. No nested tracing or Docker socket is required. The implementation borrows the PRoot-Distro model; it does not install its CLI.
 
 ### Runtime sources and notices
 
@@ -23,11 +27,3 @@ Reviewed DroidDeck at [b34d01d3](https://gitlab.com/droiddeck/DroidDeck/-/tree/b
 | [AgentHost.kt](https://gitlab.com/droiddeck/DroidDeck/-/blob/b34d01d3c733b56301c5be05ea1115949da28975/app/src/main/java/com/droiddeck/launcher/agent/AgentHost.kt) | Maintains CLI sessions and saves conversations separately from processes. | Run foreground sessions as `worker`, keep source and provider state in the guest home, and rely on the CLIs for conversation recovery. The Android app only tracks tool selection and permission status. |
 
 An OCI image supplies a filesystem. PRoot translates system calls and emulates identity while sharing Android's kernel and the Termux app UID. Running package setup as guest root does not give host root, a private kernel, independent cgroups or a complete namespace sandbox. Docker Engine, systemd services, nested tracing, agent sandboxing and VPN tunnel devices may fail. Using Android's VPN and Docker over SSH avoids two of those dependencies. A local Docker engine would require a separately validated VM or a compatible privileged device.
-
-The main trade-off is onboarding: the user must install Termux and enable its command interface. A self-contained edition would need a maintained Android loader and PRoot build, signed runtime distribution, recovery and migration logic, a terminal, foreground lifecycle management, and license review for redistributed components. The companion approach makes the first prototype smaller and keeps terminal prompts visible.
-
-## Known compatibility risks
-
-- [PRoot issue 326](https://github.com/termux/proot/issues/326) reports npm cache rename errors and stalls. If this happens, end the failed session, then retry with one tool selected. A successful native Debian test does not rule this out.
-- [Codex issue 47402](https://github.com/openai/codex/issues/47402) discusses sandbox failures. [Issue 55181](https://github.com/openai/codex/issues/55181) covers the managed daemon. Use the foreground CLI and verify a real task on your device.
-- T3 runs in the foreground because its [Linux background service](https://github.com/pingdotgg/t3code/blob/main/docs/user/background-service.md) assumes systemd. Pair only on a trusted network; direct HTTP traffic may be unencrypted.

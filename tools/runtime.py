@@ -30,13 +30,23 @@ def build(spec):
     archive = fetch(f'https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/{rev}/trixie/slim/oci/blobs/rootfs.tar.gz', layer)
     assets = base / 'assets'
     assets.mkdir(exist_ok=True)
-    with tarfile.open(archive) as image, zipfile.ZipFile(assets / (abi+'.zip'), 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=2) as out:
+    if arch == 'x86_64':
+        cpu, commit, sha = 'amd64', '8767d2837db77ae4e6a3444c3e4bf5c7f240b753', 'c5d667da52f4bd7995a1024b423218afbb209f6cc465000d5141ced100827f4a'
+    else:
+        cpu, commit, sha = 'arm64v8', 'fe3cdfb17e118bd901c26be42e44f4d59762dcef', '61debed77f7e72fe616a3e1979fb25c09fd55c1ef465ff2e3dfb0d7a9d52e96b'
+    web = fetch(f'https://raw.githubusercontent.com/docker-library/busybox/{commit}/latest-1/musl/{cpu}/rootfs.tar.gz', sha)
+    pack_image(web, assets / ('web-'+abi+'.zip'), True)
+    pack_image(archive, assets / (abi+'.zip'), False)
+
+def pack_image(archive, target, web):
+    with tarfile.open(archive) as image, zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=2) as out:
         links, executable = [], []
         for entry in image:
             path = pathlib.PurePosixPath(entry.name)
             if path.is_absolute() or '..' in path.parts: raise ValueError(path)
             if not path.parts: continue
             if entry.isdir(): out.writestr(str(path)+'/', b'')
+            elif web and entry.islnk(): links.append(f'{path}\t/{entry.linkname}\n')
             elif entry.issym(): links.append(f'{path}\t{entry.linkname}\n')
             elif entry.isfile() or entry.islnk():
                 if entry.mode & 0o111: executable.append(str(path)+'\n')
