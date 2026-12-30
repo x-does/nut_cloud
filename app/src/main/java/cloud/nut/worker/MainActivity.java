@@ -21,7 +21,8 @@ public class MainActivity extends Activity {
     final Map<String,CheckBox> tools = new LinkedHashMap<>();
     LinearLayout page;
     TextView status;
-    Button setup, vpn, start, stop, openT3, pairing;
+    Button setup, vpn, start, stop, openT3, pairing, copyToken;
+    boolean requestingToken;
     TextView progress, logs;
     ProgressBar bar;
     LinearLayout remote;
@@ -35,6 +36,7 @@ public class MainActivity extends Activity {
             start.setVisibility(WorkerService.running ? View.GONE : View.VISIBLE);
             stop.setVisibility(WorkerService.running ? View.VISIBLE : View.GONE);
             openT3.setVisibility(WorkerService.ready ? View.VISIBLE : View.GONE);
+            copyToken.setVisibility(WorkerService.ready ? View.VISIBLE : View.GONE);
             pairing.setVisibility(WorkerService.remoteLink.isEmpty() ? View.GONE : View.VISIBLE);
             if (WorkerService.ready && WorkerService.openWhenReady && hasWindowFocus()) {
                 WorkerService.openWhenReady=false;
@@ -75,13 +77,10 @@ public class MainActivity extends Activity {
         label(header,"Install Debian, OpenCode, Codex, Claude Code and T3 Code. Use Wi-Fi and allow several GB. T3 opens in your browser when ready for sign-in.",15,Color.WHITE,false);
         start = button(header,"Set up & start worker",v -> launchWorker(false));
         start.setBackground(shape(LIME)); start.setTextColor(INK);
-        openT3 = button(header,"Open T3 Code",v -> {
-            String url=WorkerService.localLink;
-            if (url.isEmpty()) url="http://127.0.0.1:3773/";
-            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); WorkerService.localLink=""; }
-            catch (ActivityNotFoundException e) { message("Install a browser to open T3 Code."); }
-        });
+        openT3 = button(header,"Open T3 Code",v -> requestToken(true));
         openT3.setBackground(shape(LIME)); openT3.setTextColor(INK);
+        copyToken=button(header,"Copy new pairing token",v -> requestToken(false));
+        copyToken.setBackground(shape(0xff35554a));
         stop = button(header,"Stop worker",v -> stopService(new Intent(this,WorkerService.class)));
         stop.setBackground(shape(0xff35554a));
         CheckBox details = new CheckBox(this); details.setText("Show setup details"); details.setTextColor(Color.WHITE); header.addView(details);
@@ -168,6 +167,51 @@ public class MainActivity extends Activity {
         status.setText(!supported ? "Requires 64-bit ARM or x86 Android" : !installed ? "Termux required" : granted() ? "Termux permission granted" : "Termux setup needed");
         setup.setText(!installed ? "Get Termux" : "Termux setup & permissions");
         vpn.setText(installed(VPN) ? "Open Tailscale" : "Get Tailscale");
+    }
+
+    private void requestToken(boolean open) {
+        if (requestingToken || !WorkerService.ready) return;
+        String initial=WorkerService.localLink;
+        if (open && !initial.isEmpty() && SystemClock.elapsedRealtime()<WorkerService.localExpiry) {
+            WorkerService.localLink="";
+            deliverToken(initial,true);
+            return;
+        }
+        requestingToken=true;
+        openT3.setEnabled(false); copyToken.setEnabled(false);
+        openT3.setText("Getting pairing token…");
+        new Thread(() -> {
+            String result="";
+            try {
+                Linux linux=new Linux(getApplicationContext());
+                result=Pairing.fresh(linux.start("export PATH=$HOME/.local/bin:$PATH; cd ~/workspace; exec timeout -k 2 45 t3 pair --ttl 5m",false));
+            } catch (IOException | InterruptedException ignored) { /* never log pairing output */ }
+            String link=result;
+            runOnUiThread(() -> {
+                requestingToken=false;
+                if (isDestroyed() || isFinishing()) return;
+                openT3.setEnabled(true); copyToken.setEnabled(true); openT3.setText("Open T3 Code");
+                if (WorkerService.ready && hasWindowFocus()) deliverToken(link,open);
+            });
+        },"nut-pair").start();
+    }
+
+    private void deliverToken(String link,boolean open) {
+        String url=Pairing.localUrl(link);
+        if (url.isEmpty()) { message("Could not get a new token. Retry or restart the worker."); return; }
+        String token=Uri.decode(url.substring(url.indexOf("#token=")+7));
+        ClipData clip=ClipData.newPlainText("T3 pairing token",token);
+        PersistableBundle extras=new PersistableBundle();
+        extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+        clip.getDescription().setExtras(extras);
+        try {
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            message(open ? "Token copied. Paste if T3 asks." : "New token copied · use within 5 minutes");
+        } catch (SecurityException e) { message("Clipboard unavailable."); }
+        if (open) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
+            catch (ActivityNotFoundException e) { message("Install a browser to open T3 Code."); }
+        }
     }
 
     @Override protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }

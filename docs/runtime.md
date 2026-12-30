@@ -2,7 +2,7 @@
 
 ## Embedded worker (0.3)
 
-The default worker runs directly from the APK. `tools/runtime.py` verifies pinned Debian OCI layers and Android binaries, then prepares per-ABI archives and native libraries. `Linux.java` creates the private filesystem and launches PRoot using the APK's extracted loader. `WorkerService` runs package installation and T3 in a user-started foreground service. Server pairing tokens stay in process memory until used or stopped; do not share the pairing URL. The separate Termux workspace below remains optional for OCI management.
+The default worker runs directly from the APK. `tools/runtime.py` verifies pinned Debian OCI layers and Android binaries, then prepares per-ABI archives and native libraries. `Linux.java` creates the private filesystem and launches PRoot using the APK's extracted loader. `WorkerService` runs package installation and T3 in a user-started foreground service. Local pairing copies the raw token to the Android clipboard and passes the encoded token in a loopback URL fragment. `t3 pair` issues subsequent grants separately from the LAN QR code. Do not share pairing links or clipboard contents. The separate Termux workspace below remains optional for OCI management.
 
 ### Runtime sources and notices
 

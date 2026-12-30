@@ -9,6 +9,7 @@ public final class WorkerService extends Service {
     static volatile String status="Ready for setup", output="";
     static volatile boolean running, ready;
     static volatile String localLink="", remoteLink="";
+    static volatile long localExpiry;
     static volatile boolean openWhenReady;
     static volatile String qr="";
     private volatile Process process;
@@ -92,7 +93,9 @@ public final class WorkerService extends Service {
                     if (clean.startsWith("Pairing URL: ")) {
                         String url=clean.substring(13).trim();
                         if (url.matches("http://[a-zA-Z0-9.\\[\\]:_-]+:3773/pair#token=[^\\s]+")) {
-                            localLink="http://127.0.0.1:3773"+url.substring(url.indexOf("/pair#"));
+                            // Reserve the LAN grant for the QR code. Local opens can mint their own.
+                            localExpiry=android.os.SystemClock.elapsedRealtime()+240_000;
+                            if (!script.endsWith("--lan")) localLink=Pairing.localUrl(url);
                             if (script.endsWith("--lan")) remoteLink=url;
                             status="T3 ready · sign in under Providers";
                             ready=true;
