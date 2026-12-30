@@ -7,8 +7,11 @@ root=$(sed -n "/-- \/bin\/bash -ec '/,/^  ' nut /p" "$worker" | sed '1d;$d')
 guest=$(sed -n "/^program=.*'GUEST'/,/^GUEST$/p" "$worker" | sed '1d;$d')
 [[ -n $root && -n $guest ]]
 docker run --rm debian:trixie-slim bash -ec '
-  root=$1 guest=$2
-  shift 2
+  root=$1 guest=$2 native=$3
+  shift 3
   bash -ec "$root" nut "$@"
   runuser -u worker -- bash -c "$guest" nut install "$@"
-' nut "$root" "$guest" opencode codex claude t3 docker
+  for agent in opencode claude; do
+    runuser -u worker -- bash -c "$native" nut "$agent"
+  done
+' nut "$root" "$guest" "$(cat app/src/main/assets/native-agent.sh)" codex t3 docker

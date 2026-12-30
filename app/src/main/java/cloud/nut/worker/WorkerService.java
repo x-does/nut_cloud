@@ -41,12 +41,13 @@ public final class WorkerService extends Service {
                 }
                 if (!new File(linux.root,".nut-ready-3").exists()) {
                     status="3/4  ·  Installing agents and T3 Code";
-                    String guest=guestScript();
-                    for (String tool : new String[]{"t3","opencode","codex","claude"}) {
+                    String guest=guestScript("worker.sh");
+                    for (String tool : new String[]{"t3","codex","opencode","claude"}) {
                         String marker=".nut-"+tool+"-3";
                         if (new File(linux.root,marker).exists()) continue;
                         status="3/4  ·  Installing "+tool;
-                        run(guest,false,false,"install",tool);
+                        if (tool.equals("claude") || tool.equals("opencode")) run(guestScript("native-agent.sh"),false,false,tool);
+                        else run(guest,false,false,"install",tool);
                         linux.write(marker,"ok");
                     }
                     linux.write(".nut-ready-3","ok");
@@ -65,16 +66,17 @@ public final class WorkerService extends Service {
         worker.start();
         return START_NOT_STICKY;
     }
-    private String guestScript() throws IOException {
+    private String guestScript(String asset) throws IOException {
         StringBuilder script=new StringBuilder();
-        try (BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open("worker.sh")))) {
-            boolean guest=false;
+        try (BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open(asset)))) {
+            boolean guest=asset.equals("native-agent.sh");
             for (String line; (line=in.readLine())!=null;) {
                 if (line.equals("GUEST") && guest) return script.toString();
                 if (guest) script.append(line).append('\n');
                 if (line.endsWith("<<'GUEST'")) guest=true;
             }
         }
+        if (asset.equals("native-agent.sh")) return script.toString();
         throw new IOException("Installer missing");
     }
     private void run(String script,boolean admin,boolean server,String... args) throws Exception {
