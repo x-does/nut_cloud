@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nut Cloud — Turn a spare Android phone into a coding server</title>
+<meta name="description" content="Run coding agents on a spare Android phone. Manage your projects in T3 Code and connect from another device with Tailscale. Download the Android APK.">
+<meta name="theme-color" content="#102f29">
+<meta property="og:image" content="https://x-does.github.io/nut_cloud/media/cover.png">
+<meta property="og:title" content="Nut Cloud — Your spare phone. Your coding cloud.">
+<meta property="og:description" content="Host a Linux workspace, coding agents and small websites on Android.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://x-does.github.io/nut_cloud/">
+<link rel="icon" href="media/nut.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main">
+<a class="brand" href="#home"><img alt="" src="media/nut.svg" width="40" height="40">Nut Cloud</a>
+<a class="wide" href="#setup">How it works</a><a href="#faq">FAQ</a><a href="https://github.com/x-does/nut_cloud">GitHub ↗</a>
+</nav></header>
+<main id="home">
+<section class="hero"><div class="wrap split">
+<div class="intro"><span class="tag"><i></i> Android · Experimental</span>
+<h1>Your spare phone.<br><em>Your coding cloud.</em></h1>
+<p>No dedicated computer? Turn an Android phone into a home for your AI coding agents. Open T3 Code in a browser and pick up your work from another device with Tailscale.</p>
+<a class="cta" href="https://github.com/x-does/nut_cloud/releases/latest/download/nut-cloud.apk"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>Download APK</a>
+<a class="more" href="#setup">See how it works ↓</a>
+<small>Android 8+ · 64-bit ARM or x86 · 3 GiB free</small>
+<a class="minor" href="https://github.com/x-does/nut_cloud/releases/latest">Release notes, upgrade warning &amp; checksum ↗</a></div>
+<div class="art"><div class="orb"></div><a href="media/ready.png"><img src="media/ready.png" width="540" height="1200" alt="Nut Cloud worker running on Android"></a><a href="media/t3.png"><img src="media/t3.png" width="540" height="1200" alt="Agent selection in T3 Code"></a></div>
+</div></section>
+<section class="wrap section" id="setup"><span class="tag">01 / Getting started</span><h2>One phone, three steps.</h2>
+<div class="split how"><div class="steps">
+<article><h3>Give your phone a job</h3><p>Plug it in, join Wi-Fi and install the APK. Tap <strong>Set up &amp; start worker</strong> to install Debian and the coding tools. No root or separate terminal app needed.</p></article>
+<article><h3>Choose your agent</h3><p>T3 Code opens and pairs in your browser. Sign in to your provider and open a project. Nut Cloud installs OpenCode, Codex and Claude Code. You can add other compatible Linux tools.</p></article>
+<article><h3>Connect another device</h3><p>Install Tailscale on both devices and sign in to the same network. Use T3 pairing on a trusted network. LAN mode also listens on Wi-Fi.</p><a href="https://github.com/x-does/nut_cloud/blob/main/docs/guide.md#remote-access">Read the remote setup guide ↗</a></article>
+</div>
+<figure><details open><summary>Watch: starting a configured worker</summary><img loading="lazy" src="media/worker.gif" width="640" height="560" alt="Tap Start worker, wait for T3, then choose an agent in the browser."></details></figure>
+</div></section>
+<section class="sand"><div class="wrap section split lab">
+<figure><details open><summary>Watch: hosting a page on Android</summary><img loading="lazy" src="media/server.gif" width="640" height="560" alt="Start web, open localhost on port 8080 and view the BusyBox page."></details></figure>
+<div><span class="tag">02 / Local servers</span><h2>Ship a tiny site.</h2><p>Try it before setting up an agent. Tap <strong>Start web</strong>, open <code>127.0.0.1:8080</code> and edit the homepage right on the phone.</p><p>For more control, pull a compatible public Docker Hub image, run it and read its output in Nut Cloud.</p><a href="media/containers.png">View container controls ↗</a></div>
+</div></section>
+<section class="wrap section split questions" id="faq"><div><span class="tag">03 / FAQ</span><h2>Before you install.</h2><a href="https://github.com/x-does/nut_cloud/blob/main/docs/guide.md">Full guide &amp; troubleshooting ↗</a></div>
+<div>
+<details><summary>What runs on my phone?</summary><p>The Linux workspace, agent tools and T3 server run on Android. Your AI provider typically runs the model and may receive code or prompts. Bring your own account; usage charges may apply.</p></details>
+<details><summary>Will my old phone work?</summary><p>Use 64-bit Android 8 or later on ARM64 or x86-64. Start with at least 3 GiB free, preferably 4 or more. Android can stop background work, so keep projects backed up. Restart the worker after a reboot.</p></details>
+<details><summary>Can I update a debug build?</summary><p>The release APK uses a dedicated signing key. Android may reject an update over a debug build. Back up your work first: uninstalling deletes the private workspace. Nut Cloud Preview uses separate storage.</p></details>
+<details><summary>Is remote access private?</summary><p>Local setup listens on the phone. LAN pairing uses plain HTTP and can expose T3 to Wi-Fi even with Tailscale enabled. Use trusted networks, keep pairing codes private and avoid public port forwarding.</p></details>
+<details><summary>Does it run Docker Engine?</summary><p>Nut Cloud runs compatible Linux images with PRoot. It shares the app’s permissions and network, so only run trusted images. Docker Engine, Compose and privileged containers require a separate host.</p></details>
+</div></section>
+</main>
+<footer><div class="wrap"><a class="brand" href="#home"><img alt="" src="media/nut.svg" width="38" height="38">Nut Cloud</a><a href="https://github.com/x-does/nut_cloud/issues">Report an issue</a><a href="https://github.com/x-does/nut_cloud/releases/latest/download/nut-cloud.apk">Download APK ↓</a></div></footer>
+<script>if(matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelectorAll('figure details').forEach(el=>el.open=false)</script>
+</body></html>

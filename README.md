@@ -1,43 +1,31 @@
-# Nut Cloud
+[![Nut Cloud — Your spare phone. Your coding cloud.](docs/media/cover.png)](https://x-does.github.io/nut_cloud/)
 
-Experimental Android app for a persistent Debian 13 coding workspace on a spare phone. The APK includes Debian and PRoot for ARM64 and x86-64. No root or separate terminal app is needed for the default worker. Unofficial project, independent of DroidDeck, Termux and the tool vendors.
+<div align="center">
 
-## Start a worker
+**[↓ Download Android APK](https://github.com/x-does/nut_cloud/releases/latest/download/nut-cloud.apk)** · [Website](https://x-does.github.io/nut_cloud/) · [Setup guide](docs/guide.md) · [Release notes & checksum](https://github.com/x-does/nut_cloud/releases/latest)
 
-1. Install the APK, connect to Wi-Fi, allow several GB of storage and tap **Set up & start worker**. Keep the phone powered. The first run unpacks Debian in app-private storage, downloads packages, installs T3 Code, OpenCode, Codex and Claude Code, then launches T3 on loopback. **Show setup details** displays progress and errors. Retry after network interruptions. Later starts reuse the workspace.
-2. With Nut Cloud in the foreground, local setup copies the one-time token to the Android clipboard (marked sensitive) and opens T3’s automatic pairing link in the default browser. If you see a blank pairing form, paste and tap **Continue**. **Open T3 Code** gets another token on subsequent opens. **Copy new pairing token** generates a fresh five-minute token without leaving Nut Cloud or restarting the worker. Treat clipboard contents as private; Android may retain or sync them. In T3, sign in under **Settings → Providers**. Account authorization is yours to approve. The APK includes no accounts, tokens or inference subscription.
-3. For a remote client, choose **Start with LAN pairing** instead of local setup on a trusted network. Open **Show pairing code** and scan it on the target device before it expires. This is plain HTTP and grants control of the worker. Never publish it. The startup grant can only be used once; restart the server to issue another. Avoid public Wi-Fi and port forwarding.
+Android 8+ · ARM64 or x86-64 · 3 GiB free (4 recommended) · Experimental
 
-**Stop worker** stops the foreground service. Android may also terminate it. This version does not auto-start on reboot. Clearing Nut Cloud data or uninstalling it removes its private workspace. Back up work to a trusted remote before removing the app. A GitHub Actions debug APK may be signed with a different key from an earlier build; Android may reject an in-place update.
+</div>
 
-**Testing an upgrade:** GitHub Actions also publishes `nut-cloud-preview` (Nut Cloud Preview). This is a separate app with empty storage so you can keep a previously signed Nut Cloud installed. Stop the old worker before using port 3773 in Preview. It will need its own setup for agents. The bundled web server can be tested immediately. Preview builds may also change signing keys between runs.
+## Build your own coding cloud
 
-## Local OCI containers
+No spare computer or budget for a server? Put an Android phone you already own to work. **Nut Cloud** runs a Linux workspace and coding agents on the phone. Manage them in **T3 Code** from a browser and use **Tailscale** to reach the phone from your other devices.
 
-- **Start web** serves the included `busybox:1.37.0-musl` site on `http://127.0.0.1:8080/` without worker setup or a network download. **Edit /www/index.html** saves the page across restarts. **Stop web** leaves the worker alone. **Serve on LAN** listens on all interfaces over unencrypted HTTP without authentication; share only public content on a trusted network. Local apps can also reach loopback.
-- Under **Docker Hub images**, enter a tagged public reference like `hello-world:latest`. **Pull** installs it without starting it. **Run** downloads if needed and launches its default command after confirmation. The example prints a message and exits. Long-running servers should stay in the foreground. **Choose installed image** selects an existing filesystem for **Run** or **Stop**. **Containers & output** shows status and recent process output while Nut Cloud is open. Logs are held in memory.
-- First pull prepares Debian and downloads Python, curl and certificates if needed. Fresh worker setup requires 3 GiB free (4 GiB recommended). Image-only setup checks for 768 MiB before unpacking Debian; additional storage depends on the image. Restarts reuse each tag’s writable files, even if a tag changes upstream. There is no refresh or delete control yet. Use short Docker Hub names like `owner/repo:tag`. Linux images must match the phone CPU, use gzip or plain tar, numeric or root users, and an available unprivileged port. Limits: 1 GiB per compressed blob, 2 GiB and 150,000 entries across unpacked layers. Private registries, Compose, port remapping and privileged kernel features are unsupported.
-- **Only use trusted images and code.** PRoot shares Nut Cloud’s Android identity, credentials and network. A custom image can expose ports on Wi-Fi. Stopping a process may interrupt writes. Android can terminate background work.
+The phone runs the tools and holds your projects. Bring your own AI provider account; model usage may cost money.
 
-## Debian workspace
+### From APK to first project
 
-After setup, **Check tools**, **Run command** and **Repair coding tools** operate on the embedded worker. Each command runs a fresh noninteractive shell in `~/workspace`; use T3 for interactive sessions. Repair reinstalls all four tools. Tailscale is optional and requires Android VPN consent.
+1. **Install** the [APK](https://github.com/x-does/nut_cloud/releases/latest/download/nut-cloud.apk), connect to Wi-Fi and plug in the phone. No root or Termux setup required.
+2. **Tap Set up & start worker.** Nut Cloud installs Debian, T3 Code, OpenCode, Codex and Claude Code. T3 opens in your browser and pairs automatically.
+3. **Sign in** to a supported agent in T3 and open a project. For another device, follow [remote setup](docs/guide.md#remote-access).
 
-**Network:** **Get Tailscale** opens the vendor download page. Install, sign in and approve VPN access in Android. LAN mode also listens on Wi-Fi; Tailscale alone does not restrict it to your tailnet. For a specific address, use `t3 serve --host <phone-tailnet-IP>` in the Linux shell and verify reachability from a trusted peer. No public port forwarding is required.
+| Start an installed worker | Serve a website from the phone |
+| :---: | :---: |
+| ![Start worker, wait for T3, then choose an agent in the browser](docs/media/worker.gif) | ![Start BusyBox, open the local address and view the page](docs/media/server.gif) |
 
-**Docker:** the optional CLI needs a separate Linux host with Docker Engine and SSH access. After configuring SSH in the Debian shell and verifying the host key, run `docker context create worker-host --docker host=ssh://USER@HOST`, `docker context use worker-host`, then `docker info`. Builds and bind mounts use the remote host. Access to a Docker daemon can grant control over that machine; use a dedicated host. PRoot cannot supply the kernel privileges for a normal local daemon.
+[Worker screenshot](docs/media/ready.png) · [T3 onboarding](docs/media/t3.png) · [Container controls](docs/media/containers.png)
 
-## Build and verify
+**Before you install:** Back up projects before replacing a debug build. Android may require uninstalling it, which deletes local data. Only run trusted code and images: PRoot shares the app’s permissions and network. Android can stop background work.
 
-Use Linux, Python 3.11+, curl, dpkg-deb, a full JDK 17 or 21, Android SDK platform 36 and build tools 35.0.0. Set `ANDROID_HOME` or `sdk.dir` in `local.properties`. Gradle runs `tools/runtime.py` to fetch and verify pinned Debian and Termux inputs before packaging. See [runtime provenance](docs/runtime.md).
-
-```sh
-./gradlew assembleDebug lintDebug
-bash tests/worker.sh    # guest installer dispatch
-python3 -B tests/oci.py # layer handling and validation
-bash tests/debian.sh    # optional: Docker, network and several GB of temporary space
-```
-
-Debug APK: `app/build/outputs/apk/debug/app-debug.apk`. The network test executes the installer payload in a disposable Debian container. It cannot verify Android permissions, PRoot, ARM-specific binaries or device sleep. On a real phone, test a second install, workspace survival, a signed-in agent turn, remote pairing, disconnection and restart before relying on it unattended.
-
-See [runtime research](docs/runtime.md) for the architecture and limitations.
+[Build from source](docs/guide.md#build-and-verify) · [Docker Hub images](docs/guide.md#local-oci-containers) · [Runtime & licenses](docs/runtime.md) · [Report a problem](https://github.com/x-does/nut_cloud/issues)
