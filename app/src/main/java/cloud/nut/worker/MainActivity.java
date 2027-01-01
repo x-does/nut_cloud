@@ -75,7 +75,10 @@ public class MainActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
         LinearLayout header = card(INK);
-        label(header,"NUT CLOUD     /     04",13,LIME,true);
+        String version;
+        try { version=getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { version=""; }
+        label(header,"NUT CLOUD     /     "+version,13,LIME,true);
         label(header,"Agents & servers",30,Color.WHITE,true);
         storage=label(header,"",14,Color.WHITE,false);
         progress = label(header,"Ready for setup",16,LIME,true);
