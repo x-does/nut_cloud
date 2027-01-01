@@ -127,6 +127,26 @@ final class Linux {
         }
     }
 
+    // Android may restrict /proc. Sum resident pages only for this launch group.
+    static long residentKiB(Process process) {
+        if (!(process instanceof Session)) return 0;
+        int group=((Session)process).group;
+        File[] entries=new File("/proc").listFiles();
+        if (entries==null) return 0;
+        long total=0;
+        for (File entry:entries) {
+            if (!Character.isDigit(entry.getName().charAt(0))) continue;
+            try (BufferedReader reader=new BufferedReader(new FileReader(new File(entry,"stat")))) {
+                String stat=reader.readLine();
+                if (stat==null) continue;
+                String[] fields=stat.substring(stat.lastIndexOf(')')+2).split(" ");
+                if (fields.length>=22 && Integer.parseInt(fields[2])==group)
+                    total+=Long.parseLong(fields[21]);
+            } catch (IOException | NumberFormatException ignored) { /* exited or inaccessible */ }
+        }
+        return total*(Os.sysconf(android.system.OsConstants._SC_PAGESIZE)/1024);
+    }
+
     private static final class Session extends Process {
         final Process child;
         final int group;

@@ -16,6 +16,7 @@ public final class WorkerService extends Service {
     private Thread worker;
     private volatile boolean stopping;
     private Linux linux;
+    static volatile Tailscale tailscale;
     private static final String CHANNEL="worker";
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public int onStartCommand(Intent intent,int flags,int id) {
@@ -25,7 +26,9 @@ public final class WorkerService extends Service {
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         startForeground(1,new Notification.Builder(this,CHANNEL).setContentTitle("Nut Cloud")
             .setSmallIcon(R.drawable.nut).setContentText("Linux worker active · tap to manage").setContentIntent(open).build());
-        linux=new Linux(this);
+        linux=new Linux(getApplicationContext());
+        Tailscale node=new Tailscale(linux);
+        tailscale=node;
         running=true; ready=false; output=""; localLink=""; remoteLink="";
         boolean lan=intent.getBooleanExtra("lan",false);
         openWhenReady=!lan; qr="";
@@ -60,12 +63,20 @@ public final class WorkerService extends Service {
                     linux.write(".nut-ready-3","ok");
                 }
                 if (!new File(linux.root,"home/worker/.t3/runtime").exists()) linux.requireSpace(1024);
+                status="4/4  ·  Installing Linux Tailscale";
+                try { run(Linux.asset(this,"tailscale.sh"),false,false,"install"); }
+                catch (IOException e) {
+                    node.installed=false;
+                    node.status="Tailscale install failed · restart worker to retry";
+                    output+=node.status+"\n";
+                }
                 status="4/4  ·  Starting T3 Code";
                 run("export PATH=$HOME/.local/bin:$PATH; cd ~/workspace; exec t3 serve --port 3773 "+(lan?"--lan":"--host 127.0.0.1"),false,true);
                 status="T3 stopped";
             } catch (Exception e) {
                 if (!stopping) status="Setup stopped · "+e.getMessage();
             } finally {
+                node.stop();
                 ready=false; running=false; localLink=""; remoteLink=""; qr=""; openWhenReady=false;
                 if (stopping) status="Stopped";
                 stopSelf();
@@ -107,6 +118,7 @@ public final class WorkerService extends Service {
     }
     @Override public void onDestroy() {
         stopping=true;
+        if (tailscale!=null) tailscale.stop();
         if (worker!=null) worker.interrupt();
         Process p=process;
         if (p!=null && p.isAlive()) p.destroyForcibly();

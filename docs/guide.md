@@ -14,20 +14,22 @@
 
 ## Local OCI containers
 
+Tap **Local containers** to expand the controls. The box is checked while a container process is running. The summary shows uptime, approximate resident memory when Android allows it, and the BusyBox bind address or ports declared by an image. Declared ports may differ from actual listeners. The check does not test server health.
+
 - **Start web** serves the included `busybox:1.37.0-musl` site on `http://127.0.0.1:8080/` without worker setup or a network download. **Edit /www/index.html** saves the page across restarts. **Stop web** leaves the worker alone. **Serve on LAN** listens on all interfaces over unencrypted HTTP without authentication; share only public content on a trusted network. Local apps can also reach loopback.
 - Under **Docker Hub images**, enter a tagged public reference like `hello-world:latest`. **Pull** installs it without starting it. **Run** downloads if needed and launches its default command after confirmation. The example prints a message and exits. Long-running servers should stay in the foreground. **Choose installed image** selects an existing filesystem for **Run** or **Stop**. **Containers & output** shows status and recent process output while Nut Cloud is open. Logs are held in memory.
 - First pull prepares Debian and downloads Python, curl and certificates if needed. Fresh worker setup requires 3 GiB free (4 GiB recommended). Image-only setup checks for 768 MiB before unpacking Debian; additional storage depends on the image. Restarts reuse each tag’s writable files, even if a tag changes upstream. There is no refresh or delete control yet. Use short Docker Hub names like `owner/repo:tag`. Linux images must match the phone CPU, use gzip or plain tar, numeric or root users, and an available unprivileged port. Limits: 1 GiB per compressed blob, 2 GiB and 150,000 entries across unpacked layers. Private registries, Compose, port remapping and privileged kernel features are unsupported.
 - **Only use trusted images and code.** PRoot shares Nut Cloud’s Android identity, credentials and network. A custom image can expose ports on Wi-Fi. Stopping a process may interrupt writes. Android can terminate background work.
 
-## Debian workspace
+## Workspace info
 
-After setup, **Check tools**, **Run command** and **Repair coding tools** operate on the embedded worker. Each command runs a fresh noninteractive shell in `~/workspace`; use T3 for interactive sessions. Repair reinstalls all four tools. Tailscale is optional and requires Android VPN consent.
+Expand **Workspace info** to see available device storage, total usage and the size of files in `~/workspace`. After setup, use **Check tools** to see installed versions or **Run command** to run a command in a fresh shell in `~/workspace`. Use T3 for interactive sessions.
 
 ## Remote access
 
-1. Install [Tailscale](https://tailscale.com/download) on the phone and the device you want to work from. Sign in to the same tailnet and approve the Android VPN prompt.
-2. Stop the local worker and tap **Start with LAN pairing** on a trusted network. **Show pairing code** displays a single-use link. Scan it on the other device when the advertised address is reachable. Keep the link private.
-3. For a remote connection, try `http://PHONE_TAILSCALE_IP:3773` in the other browser. If T3 asks for a token, use **Copy new pairing token** on the phone and transfer it privately. Use it within five minutes. This path still needs verification on a physical phone.
+1. Start the worker locally. Setup installs Linux Tailscale in the workspace. Tap **Open Tailscale** and approve the browser sign-in. Return to Nut Cloud to see the workspace’s Tailscale IP. If installation fails, T3 still starts and the next worker start retries the download.
+2. Tap **Share T3 on Tailscale** to forward port 3773 to T3. On another device signed in to the same tailnet, open the displayed address. Use **Copy new pairing token** and transfer it privately within five minutes. Tailnet rules must allow access to this port.
+3. **Stop sharing T3** ends the forward. **Disconnect Tailscale** or **Stop worker** stops the Linux node and preserves its sign-in for next time. This uses userspace networking and leaves Android’s VPN settings alone. The node only starts when you tap **Open Tailscale**.
 
 **LAN mode also listens on Wi-Fi.** Tailscale protects traffic routed through the tailnet, but does not restrict T3 to it. Never forward port 3773 to the public internet. Use local setup if you only need the phone.
 

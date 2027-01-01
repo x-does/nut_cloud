@@ -18,6 +18,11 @@ public final class ContainerService extends Service {
     static final class Job {
         volatile String state="Starting", log="";
         volatile Process process;
+        volatile long started, memoryKiB;
+        boolean running() {
+            Process p=process;
+            return started!=0 && active && !cancelled && p!=null && p.isAlive();
+        }
         volatile boolean active=true, cancelled;
         void stop() {
             cancelled=true;
@@ -27,6 +32,7 @@ public final class ContainerService extends Service {
         void run(Process p,String status) throws Exception {
             process=p;
             state=status;
+            if (status.startsWith("Running")) started=android.os.SystemClock.elapsedRealtime();
             try {
                 if (cancelled) throw new InterruptedException();
                 p.getOutputStream().close();
@@ -135,6 +141,12 @@ public final class ContainerService extends Service {
             if (args!=null) for (int i=0;i<args.length();i++) cmd.add(args.getString(i));
         }
         if (cmd.size()==first || cmd.get(first).startsWith("-")) throw new IOException("No usable default command");
-        job.run(linux.launch(cmd,root,env),"Running");
+        JSONObject ports=config.optJSONObject("ExposedPorts");
+        List<String> declared=new ArrayList<>();
+        if (ports!=null) for (Iterator<String> it=ports.keys();it.hasNext() && declared.size()<12;) {
+            String port=it.next();
+            if (port.matches("[0-9]{1,5}/(tcp|udp|sctp)")) declared.add(port);
+        }
+        job.run(linux.launch(cmd,root,env),"Running · "+(declared.isEmpty()?"No declared ports":"Declared ports: "+String.join(", ",declared)));
     }
 }

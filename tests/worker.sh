@@ -41,3 +41,35 @@ grep -Fxq 't3 serve --host 127.0.0.1' "$LOG"
 grep -Fxq 't3 serve --lan' "$LOG"
 grep -Fxq 't3 pair' "$LOG"
 echo 'Worker dispatch tests passed.'
+
+# Exercise the Linux node without a real tailnet or a privileged network device.
+: > "$LOG"
+ts=app/src/main/assets/tailscale.sh
+bash -n "$ts"
+cat > "$HOME/.local/bin/tailscaled" <<'EOF_DAEMON'
+#!/bin/bash
+echo "$*" >> "$LOG"
+for arg; do
+  if [[ $arg == --socket=* ]]; then
+    exec python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); time.sleep(0.6)' "${arg#*=}"
+  fi
+done
+EOF_DAEMON
+cat > "$HOME/.local/bin/tailscale" <<'EOF_CLI'
+#!/bin/bash
+echo "$*" >> "$LOG"
+case "$2" in
+  up) echo 'https://login.tailscale.com/a/example' >&2 ;;
+  ip) echo '100.64.1.2' ;;
+  serve) exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF_CLI
+chmod +x "$HOME/.local/bin/"tailscale*
+bash "$ts" connect > "$tmp/result" 2>&1
+grep -Fxq 'Connected 100.64.1.2' "$tmp/result"
+grep -q -- '--tun=userspace-networking' "$LOG"
+! grep -q ' serve ' "$LOG" || exit 1
+bash "$ts" share
+grep -q ' serve --yes --tcp=3773 tcp://127.0.0.1:3773' "$LOG"
+echo 'Tailscale dispatch tests passed.'

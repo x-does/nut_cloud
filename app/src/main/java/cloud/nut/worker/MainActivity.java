@@ -13,7 +13,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    static final String VPN="com.tailscale.ipn";
+    TextView disk, networkStatus, activeJobs;
+    CheckBox containerTitle;
+    LinearLayout containerBody, workspaceBody;
+    Button share, disconnect;
+    String openedLogin="";
+    long nextSample, nextProjectScan;
+    volatile boolean sampling;
+    volatile String projectSize="";
     TextView sessions, console;
     EditText image;
     final Set<String> installedImages=new TreeSet<>();
@@ -28,7 +35,9 @@ public class MainActivity extends Activity {
     final Runnable refresh = new Runnable() {
         public void run() {
             progress.setText(WorkerService.status);
-            storage.setText(Build.MODEL+" · "+Build.SUPPORTED_ABIS[0]+" · "+Linux.space(getFilesDir().getUsableSpace())+" free");
+            storage.setText(Build.MODEL+" · "+Build.SUPPORTED_ABIS[0]);
+            updateNetwork();
+            updateUsage();
             bar.setVisibility(WorkerService.running && !WorkerService.ready ? View.VISIBLE : View.GONE);
             start.setText(new File(getFilesDir(),"debian/.nut-ready-3").exists()?"Start worker":WorkerService.status.startsWith("Setup stopped")?"Retry setup":"Set up & start worker");
             remote.setVisibility(WorkerService.running && WorkerService.remoteLink.isEmpty()?View.GONE:View.VISIBLE);
@@ -73,11 +82,28 @@ public class MainActivity extends Activity {
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setIndeterminate(true); bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(LIME));
         header.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));
-        label(header,"Install Debian, OpenCode, Codex, Claude Code and T3 Code. Use Wi-Fi. First setup needs 3 GiB free; 4 GiB recommended. T3 opens in your browser when ready for sign-in.",15,Color.WHITE,false);
+        TextView setup=label(header,"Use Wi-Fi for setup. Allow 4 GiB for Linux, coding tools and Tailscale. T3 opens in your browser when ready.",15,Color.WHITE,false);
+        if (new File(getFilesDir(),"debian/.nut-ready-3").exists()) setup.setVisibility(View.GONE);
         start = button(header,"Set up & start worker",v -> launchWorker(false));
         start.setBackground(shape(LIME)); start.setTextColor(INK);
         openT3 = button(header,"Open T3 Code",v -> requestToken(true));
         openT3.setBackground(shape(LIME)); openT3.setTextColor(INK);
+        vpn=button(header,"Open Tailscale",v -> {
+            Tailscale node=WorkerService.tailscale;
+            if (node==null || !WorkerService.ready) return;
+            if (!node.login.isEmpty()) openLogin(node.login);
+            else node.start(false);
+        });
+        vpn.setBackground(shape(0xff35554a));
+        networkStatus=label(header,"",14,Color.WHITE,false);
+        share=button(header,"Share T3 on Tailscale",v -> {
+            Tailscale node=WorkerService.tailscale;
+            if (node.sharing) node.stopSharing();
+            else node.start(true);
+        });
+        disconnect=button(header,"Disconnect Tailscale",v -> WorkerService.tailscale.stop());
+        share.setBackground(shape(0xff35554a));
+        disconnect.setBackground(shape(0xff35554a));
         copyToken=button(header,"Copy new pairing token",v -> requestToken(false));
         copyToken.setBackground(shape(0xff35554a));
         stop = button(header,"Stop worker",v -> stopService(new Intent(this,WorkerService.class)));
@@ -87,6 +113,8 @@ public class MainActivity extends Activity {
         logs.setMaxLines(10); logs.setMovementMethod(new android.text.method.ScrollingMovementMethod());
         logs.setVisibility(View.GONE);
         details.setOnCheckedChangeListener((b,on) -> logs.setVisibility(on?View.VISIBLE:View.GONE));
+        containers();
+        workspaceInfo();
         remote = card(Color.WHITE);
         label(remote,"Connect another device",20,INK,true);
         label(remote,"Choose LAN instead of local setup to pair another device. The link works once for five minutes. Restart for a new link.",15,MUTE,false);
@@ -106,30 +134,62 @@ public class MainActivity extends Activity {
         button(remote,"Start with LAN pairing",v -> new AlertDialog.Builder(this).setTitle("Enable LAN access?")
             .setMessage("This exposes T3 on Wi-Fi. Use a trusted network and keep pairing links private.")
             .setPositiveButton("Start",(d,w) -> launchWorker(true)).setNegativeButton("Cancel",null).show());
-        containers();
-        LinearLayout work=card(Color.WHITE);
-        label(work,"Debian workspace",22,INK,true);
-        label(work,"After worker setup, check your tools or run a command in ~/workspace. For interactive agents, use T3’s terminal.",15,MUTE,false);
-        button(work,"Check tools",v -> workspace("for tool in t3 opencode codex claude git node docker; do echo $tool; timeout 60 $tool --version || true; done"));
+    }
+
+    void workspaceInfo() {
+        LinearLayout panel=card(Color.WHITE);
+        TextView title=label(panel,"Workspace info",19,INK,true);
+        LinearLayout work=workspaceBody=disclosure(panel,title,"Workspace info");
+        disk=label(work,"",15,MUTE,false);
+        button(work,"Check tools",v -> workspace("for tool in t3 opencode codex claude git node tailscale docker; do echo $tool; timeout 60 $tool --version || true; done"));
         EditText command=new EditText(this);
         command.setHint("Linux command, e.g. ls -la"); work.addView(command);
         button(work,"Run command",v -> workspace(command.getText().toString()));
-        button(work,"Install Docker CLI for remote hosts",v -> {
-            if (WorkerService.running) { message("Stop the worker before changing packages."); return; }
-            dispatch(ContainerService.TOOLS,"admin","apt-get update -o APT::Update::Error-Mode=any; apt-get install -y --no-install-recommends docker-cli; docker --version");
-        });
-        button(work,"Repair coding tools",v -> {
-            if (WorkerService.running) { message("Stop the worker first."); return; }
-            new AlertDialog.Builder(this).setTitle("Reinstall all four tools?").setMessage("This downloads the pinned versions again and restarts T3. Projects stay in place.")
-                .setPositiveButton("Repair",(d,w) -> startForegroundService(new Intent(this,WorkerService.class).putExtra("repair",true)))
-                .setNegativeButton("Cancel",null).show();
-        });
         console=label(work,"",14,INK,false); console.setTextIsSelectable(true);
-        button(work,"Stop command",v -> stopJob(ContainerService.TOOLS));
-        LinearLayout network = card(Color.WHITE);
-        label(network,"Private network",21,INK,true);
-        label(network,"Connect Tailscale on Android for access to private hosts. Docker needs a separate engine over SSH.",15,MUTE,false);
-        vpn = button(network,"Tailscale",v -> open(VPN,"https://tailscale.com/download/android"));
+    }
+
+    LinearLayout disclosure(LinearLayout panel,TextView title,String name) {
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(View.GONE);
+        panel.addView(body);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setMinHeight(dp(48));
+        title.setPadding(0,0,0,0);
+        title.setText(name+"   ▾");
+        title.setOnClickListener(v -> {
+            boolean expand=body.getVisibility()!=View.VISIBLE;
+            body.setVisibility(expand?View.VISIBLE:View.GONE);
+            title.setText(name+(expand?"   ▴":"   ▾"));
+            nextSample=nextProjectScan=0;
+            updateJobs();
+            updateUsage();
+        });
+        return body;
+    }
+
+    void updateNetwork() {
+        Tailscale node=WorkerService.tailscale;
+        boolean ready=WorkerService.ready && node!=null;
+        boolean connected=ready && !node.address.isEmpty();
+        vpn.setVisibility(ready && !connected?View.VISIBLE:View.GONE);
+        networkStatus.setVisibility(ready?View.VISIBLE:View.GONE);
+        share.setVisibility(connected?View.VISIBLE:View.GONE);
+        disconnect.setVisibility(ready && (connected || node.connecting)?View.VISIBLE:View.GONE);
+        if (!ready) return;
+        String link=node.login;
+        vpn.setEnabled(node.installed && (!node.connecting || !link.isEmpty()));
+        vpn.setText(!link.isEmpty()?"Sign in to Tailscale":node.connecting?"Connecting…":"Open Tailscale");
+        networkStatus.setText(node.sharing?"Sharing T3 · http://"+node.address+":3773":node.status);
+        share.setText(node.sharing?"Stop sharing T3":"Share T3 on Tailscale");
+        if (link.isEmpty()) openedLogin="";
+        else if (!openedLogin.equals(link) && hasWindowFocus()) openLogin(link);
+    }
+
+    void openLogin(String link) {
+        openedLogin=link;
+        try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link))); }
+        catch (ActivityNotFoundException e) { message("Install a browser to sign in to Tailscale."); }
     }
 
     // T3 prints two rows per terminal character. Preserve its one-time grant without a web QR service.
@@ -151,7 +211,6 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         handler.post(refresh);
-        vpn.setText(installed(VPN) ? "Open Tailscale" : "Get Tailscale");
     }
 
     private void requestToken(boolean open) {
@@ -205,15 +264,49 @@ public class MainActivity extends Activity {
         startForegroundService(new Intent(this,WorkerService.class).putExtra("lan",lan));
     }
 
-    boolean installed(String pkg) { return getPackageManager().getLaunchIntentForPackage(pkg) != null; }
-    void open(String pkg,String url) {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-        try { startActivity(launch != null ? launch : new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
-        catch (ActivityNotFoundException e) { message("Open " + url + " in a browser."); }
+    void updateUsage() {
+        boolean workspace=workspaceBody.getVisibility()==View.VISIBLE;
+        boolean containers=containerBody.getVisibility()==View.VISIBLE;
+        if (workspace) {
+            long total=getFilesDir().getTotalSpace(), free=getFilesDir().getFreeSpace();
+            disk.setText("Device storage · "+Linux.space(getFilesDir().getUsableSpace())+" available\n"
+                +Linux.space(total-free)+" used of "+Linux.space(total)+"\n~/workspace · "+(projectSize.isEmpty()?"Measuring…":projectSize));
+        }
+        long now=SystemClock.elapsedRealtime();
+        if ((!workspace && !containers) || sampling || now<nextSample) return;
+        nextSample=now+5000;
+        boolean scanProjects=workspace && now>=nextProjectScan;
+        if (scanProjects) nextProjectScan=now+60000;
+        sampling=true;
+        new Thread(() -> {
+            try {
+                if (containers) for (Map.Entry<String,ContainerService.Job> entry:ContainerService.jobs.entrySet()) {
+                    ContainerService.Job job=entry.getValue();
+                    if (!entry.getKey().equals(ContainerService.TOOLS) && job.running())
+                        job.memoryKiB=Linux.residentKiB(job.process);
+                }
+                if (scanProjects) {
+                    File dir=new File(getFilesDir(),"debian/home/worker/workspace");
+                    long[] bytes={0};
+                    if (!dir.exists()) projectSize="Not set up";
+                    else {
+                        java.nio.file.Files.walkFileTree(dir.toPath(),new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                            @Override public java.nio.file.FileVisitResult visitFile(java.nio.file.Path path,java.nio.file.attribute.BasicFileAttributes attrs) {
+                                if (attrs.isRegularFile()) bytes[0]+=attrs.size();
+                                return java.nio.file.FileVisitResult.CONTINUE;
+                            }
+                        });
+                        projectSize=String.format(Locale.US,"%.1f MiB",bytes[0]/1048576.0);
+                    }
+                }
+            } catch (IOException e) { projectSize="Unavailable"; }
+            finally { sampling=false; }
+        },"nut-usage").start();
     }
 
     void updateJobs() {
-        StringBuilder text=new StringBuilder();
+        StringBuilder text=new StringBuilder(), live=new StringBuilder();
+        int count=0;
         Set<String> names=new LinkedHashSet<>();
         names.add(ContainerService.WEB);
         names.addAll(installedImages);
@@ -221,11 +314,25 @@ public class MainActivity extends Activity {
         for (String name:names) {
             ContainerService.Job job=ContainerService.jobs.get(name);
             String state=job==null ? "Installed · stopped" : job.state;
+            if (!name.equals(ContainerService.TOOLS) && job!=null && job.running()) {
+                count++;
+                long seconds=(SystemClock.elapsedRealtime()-job.started)/1000;
+                live.append(name).append(" · ").append(state).append("\n")
+                    .append(android.text.format.DateUtils.formatElapsedTime(seconds)).append(" uptime · ")
+                    .append(job.memoryKiB>0?String.format(Locale.US,"%.1f MiB RSS",job.memoryKiB/1024.0):"Memory unavailable").append("\n");
+            }
             if (job!=null && !job.log.isEmpty()) state+="\n"+job.log.trim();
             if (name.equals(ContainerService.TOOLS)) {
                 if (!console.getText().toString().equals(state)) console.setText(state);
             } else text.append(name).append(" · ").append(state).append("\n");
         }
+        containerTitle.setChecked(count>0);
+        String title="Local containers"+(count>0?" · "+count:"")
+            +(containerBody.getVisibility()==View.VISIBLE?"   ▴":"   ▾");
+        if (!title.contentEquals(containerTitle.getText())) containerTitle.setText(title);
+        containerTitle.setContentDescription("Local containers, "+count+" running, "+(containerBody.getVisibility()==View.VISIBLE?"expanded":"collapsed"));
+        if (count==0) live.append("No containers running");
+        if (!activeJobs.getText().toString().contentEquals(live)) activeJobs.setText(live);
         if (!sessions.getText().toString().contentEquals(text)) sessions.setText(text);
     }
 
@@ -263,8 +370,18 @@ public class MainActivity extends Activity {
     }
 
     void containers() {
-        LinearLayout panel = card(Color.WHITE);
-        label(panel,"Local containers",22,INK,true);
+        LinearLayout card=card(Color.WHITE);
+        // Expansion is independent of the read-only running indicator.
+        containerTitle=new CheckBox(this) {
+            @Override public void toggle() { /* Only updateJobs changes the check. */ }
+        };
+        containerTitle.setTextColor(INK);
+        containerTitle.setTextSize(19);
+        containerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        containerTitle.setButtonTintList(android.content.res.ColorStateList.valueOf(INK));
+        card.addView(containerTitle);
+        LinearLayout panel=containerBody=disclosure(card,containerTitle,"Local containers");
+        activeJobs=label(panel,"",15,INK,false);
         label(panel,"BusyBox web server  ·  port 8080",16,MUTE,true);
         label(panel,"busybox:1.37.0-musl is bundled. Start locally or share on a trusted network.",15,MUTE,false);
         LinearLayout web=new LinearLayout(this); panel.addView(web);

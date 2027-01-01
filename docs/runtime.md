@@ -10,6 +10,8 @@ The default worker runs directly from the APK. `tools/runtime.py` verifies pinne
 
 ### Runtime sources and notices
 
+Linux Tailscale 1.106.6 is installed from the [official static archives](https://pkgs.tailscale.com/stable/) for amd64 and arm64. The installer checks a pinned SHA-256 before extraction. State lives under `~/.local/state/tailscale` in the worker. Trusted workspace code can access that identity. [Tailscale source and license](https://github.com/tailscale/tailscale).
+
 OpenCode and Claude Code use the vendors' architecture-specific Linux packages from the npm registry. The embedded worker verifies each tarball against the pinned SHA-512 before extracting the executable. This avoids npm cache and postinstall failures observed under Android PRoot. T3 and Codex use npm. Successful package stages are recorded separately so retrying does not reinstall all tools.
 
 - [Debian trixie-slim](https://github.com/debuerreotype/docker-debian-artifacts): per-package license and copyright files are preserved under `/usr/share/doc` in the guest. Source packages are available from [Debian](https://sources.debian.org/) and [Debian Snapshot](https://snapshot.debian.org/). The build tool records both content hashes and Git revisions.
