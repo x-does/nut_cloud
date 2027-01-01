@@ -1,4 +1,6 @@
-# Runtime research
+# Nut Cloud runtime and dependencies
+
+For phone setup, see the [installation guide](guide.md#install-the-apk). The runtime notes describe `main`. The [v0.4.0 release](https://github.com/x-does/nut_cloud/releases/tag/v0.4.0) uses the Android Tailscale app. Linux Tailscale and the expandable workspace and container panels are newer changes.
 
 ## Embedded worker (0.4)
 
